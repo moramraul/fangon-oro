@@ -63,7 +63,10 @@ onMounted(() => void auth.restore())
 </script>
 
 <template>
-  <main class="app-shell">
+  <main
+    class="app-shell"
+    :class="{ 'app-shell--gala': route === 'reveal', 'app-shell--stats': route === 'stats' }"
+  >
     <AppHeader :authenticated="Boolean(auth.user)" />
     <PasswordRecoveryView
       v-if="route === 'forgot-password' || route === 'reset-password'"

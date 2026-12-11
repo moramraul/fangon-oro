@@ -12,6 +12,14 @@
     background: radial-gradient(ellipse at top, #29261a, #10100e 65%);
   }
 
+  .app-shell--gala {
+    max-width: 800px;
+  }
+
+  .app-shell--stats {
+    max-width: 1080px;
+  }
+
   .app-shell {
     border: 1px solid #3d3726;
     border-radius: 18px;

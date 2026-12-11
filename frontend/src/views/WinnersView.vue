@@ -32,7 +32,7 @@ const editions = computed(() =>
     (edition) => auth.user?.role === 'ADMIN' || edition.status === 'closed',
   ),
 )
-const selected = ref('')
+const selected = ref(location.hash.match(/^#\/winners\/editions\/([^/]+)$/)?.[1] ?? '')
 const result = ref<{
   edition: EditionSummary
   preview: boolean
@@ -40,19 +40,21 @@ const result = ref<{
 } | null>(null)
 const loading = ref(true)
 const error = ref('')
+const pending = ref(false)
 let revision = 0
 async function load() {
   const current = ++revision
   loading.value = true
   error.value = ''
+  pending.value = false
   result.value = null
   try {
-    if (!selected.value) {
+    if (!winnerEditions.value.length) {
       const loaded = await refreshWinners(auth.token)
       if (current !== revision) return
       if (!loaded) throw new Error('No hemos podido cargar las ediciones. Inténtalo de nuevo.')
-      selected.value = editions.value[0]?.id ?? ''
     }
+    selected.value ||= editions.value[0]?.id ?? ''
     if (!selected.value) {
       location.hash = '/overview'
       return
@@ -66,6 +68,10 @@ async function load() {
   } catch (cause) {
     if (current !== revision) return
     if (cause instanceof ApiError && cause.status === 401) auth.logout()
+    if (auth.user?.role !== 'ADMIN' && cause instanceof ApiError && cause.status === 404) {
+      pending.value = true
+      return
+    }
     error.value = cause instanceof Error ? cause.message : 'No hemos podido cargar los premios.'
   } finally {
     if (current === revision) loading.value = false
@@ -91,6 +97,10 @@ onUnmounted(() => revision++)
       <p v-else-if="result">{{ result.edition.name }}</p>
     </header>
     <p v-if="loading" role="status">Preparando el palmarés…</p>
+    <p v-else-if="pending" role="status">
+      Los premios se publicarán al terminar la gala.
+      <a :href="`#/reveal/${selected}`">Ver la clasificación final</a>
+    </p>
     <div v-else-if="error" role="alert">
       <p>{{ error }}</p>
       <button type="button" @click="load">Volver a intentar</button>

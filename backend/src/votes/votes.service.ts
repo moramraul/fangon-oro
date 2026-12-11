@@ -19,6 +19,8 @@ import {
 } from '../events/schemas/event.schema';
 import { UserDocument } from '../users/schemas/user.schema';
 import { Vote } from './schemas/vote.schema';
+import { EditionsService } from '../editions/editions.service';
+import { publication } from '../rankings/publication';
 import { requireClosedEvent } from '../events/require-closed-event';
 
 export interface EventResults {
@@ -43,6 +45,7 @@ export class VotesService implements OnModuleInit {
     @InjectConnection() private readonly connection: Connection,
     private readonly eventsService: EventsService,
     private readonly snapshots: RankingSnapshotsService,
+    private readonly editions: EditionsService,
   ) {}
 
   async onModuleInit() {
@@ -172,6 +175,7 @@ export class VotesService implements OnModuleInit {
     requireClosedEvent(event);
     if (event.isTest)
       throw new ConflictException('Test events do not have rankings');
+    await this.requirePublished(event.editionId, user.role);
     if (event.status === EventStatus.CLOSED) {
       const snapshot = await this.snapshots.forEvent(event.id);
       if (!snapshot?.eventRanking)
@@ -206,9 +210,21 @@ export class VotesService implements OnModuleInit {
     );
   }
 
-  async responses(eventId: string) {
+  private async requirePublished(editionId: string | undefined, role: string) {
+    if (
+      role !== 'ADMIN' &&
+      editionId &&
+      publication(await this.editions.find(editionId)).state !== 'published'
+    )
+      throw new ConflictException(
+        'Results are available after the season winner is revealed',
+      );
+  }
+
+  async responses(eventId: string, role = 'USER') {
     const event = await this.eventsService.getResponsesDetail(eventId);
     requireClosedEvent(event);
+    if (!event.isTest) await this.requirePublished(event.editionId, role);
     // Project each allocation separately, discarding all ballot/author metadata.
     const entries = await this.voteModel
       .aggregate<{

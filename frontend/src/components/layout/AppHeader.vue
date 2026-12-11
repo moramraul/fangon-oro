@@ -12,6 +12,11 @@ watch(
   (token) => void refreshWinners(token),
   { immediate: true },
 )
+const latestGala = computed(() => closedEditions.value[0])
+let editionsTimer: ReturnType<typeof setInterval>
+function refreshEditions() {
+  if (auth.token && !document.hidden) void refreshWinners(auth.token)
+}
 const menuOpen = ref(false)
 const accountMenu = ref<HTMLElement | null>(null)
 const avatarButton = ref<HTMLButtonElement | null>(null)
@@ -46,6 +51,8 @@ function logout() {
   auth.logout()
 }
 onMounted(() => {
+  editionsTimer = setInterval(refreshEditions, 15000)
+  document.addEventListener('visibilitychange', refreshEditions)
   document.addEventListener('pointerdown', closeOnOutsideClick)
   document.addEventListener('keydown', closeOnEscape)
   window.addEventListener('hashchange', closeMenu)
@@ -54,6 +61,8 @@ function closeMenu() {
   menuOpen.value = false
 }
 onUnmounted(() => {
+  clearInterval(editionsTimer)
+  document.removeEventListener('visibilitychange', refreshEditions)
   document.removeEventListener('pointerdown', closeOnOutsideClick)
   document.removeEventListener('keydown', closeOnEscape)
   window.removeEventListener('hashchange', closeMenu)
@@ -72,7 +81,12 @@ onUnmounted(() => {
         >Respuestas</a
       >
       <a href="#/stats">Stats</a>
-      <a v-if="auth.user?.role === 'ADMIN' || closedEditions.length" href="#/winners">Ganadores</a>
+      <a
+        v-if="latestGala"
+        :href="`#/reveal/${latestGala.id}`"
+        :aria-current="route === 'reveal' ? 'page' : undefined"
+        >Ganadores</a
+      >
       <div ref="accountMenu" class="account-menu" @focusout="closeOnFocusLeave">
         <button
           ref="avatarButton"

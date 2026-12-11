@@ -7,6 +7,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ClientSession, Connection, Model, Types } from 'mongoose';
+import { EditionsService } from '../editions/editions.service';
 import { EventsService } from '../events/events.service';
 import { Event, EventStatus } from '../events/schemas/event.schema';
 import { UserDocument } from '../users/schemas/user.schema';
@@ -43,6 +44,7 @@ describe('VotesService', () => {
   const details = { getDetail: jest.fn(), getResponsesDetail: jest.fn() };
   const connection = { transaction: jest.fn() };
   const snapshots = { capture: jest.fn(), forEvent: jest.fn() };
+  const editions = { find: jest.fn() };
   let service: VotesService;
   let log: jest.SpyInstance;
 
@@ -85,10 +87,42 @@ describe('VotesService', () => {
       connection as unknown as Connection,
       details as unknown as EventsService,
       snapshots as unknown as RankingSnapshotsService,
+      editions as unknown as EditionsService,
     );
   });
 
   afterEach(() => jest.restoreAllMocks());
+
+  it('blocks member access to official results and responses during the gala', async () => {
+    details.getDetail.mockResolvedValue({
+      id: eventId.toHexString(),
+      editionId: new Types.ObjectId().toHexString(),
+      status: EventStatus.CLOSED,
+    });
+    editions.find.mockResolvedValue({
+      status: 'closed',
+      revealStartedAt: new Date(),
+      revealBatchSize: 4,
+      finalRanking: {
+        entries: Array.from({ length: 24 }, (_, i) => ({ position: i + 1 })),
+      },
+    });
+    await expect(
+      service.results(eventId.toHexString(), user),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      service.responses(eventId.toHexString(), user.role),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(snapshots.forEvent).not.toHaveBeenCalled();
+    expect(votes.aggregate).not.toHaveBeenCalled();
+    await expect(
+      service.results(eventId.toHexString(), {
+        _id: voterId,
+        role: 'ADMIN',
+      } as UserDocument),
+    ).rejects.toMatchObject({ status: 503 });
+    expect(snapshots.forEvent).toHaveBeenCalled();
+  });
 
   it('logs saving only after the transaction commits, without ballot contents', async () => {
     connection.transaction.mockImplementation(

@@ -31,6 +31,7 @@ describe('EditionsService', () => {
   const editions = {
     init: jest.fn(),
     exists: jest.fn(),
+    find: jest.fn(),
     findOne: jest.fn(),
     findById: jest.fn(),
     findOneAndUpdate: jest.fn(),
@@ -64,6 +65,7 @@ describe('EditionsService', () => {
     editions.findOneAndUpdate.mockReturnValue(
       query({ ...edition, status: 'closed', closedAt: new Date() }),
     );
+    editions.findById.mockReturnValue(query(edition));
     editions.updateOne.mockReturnValue(query({}));
     editions.create.mockImplementation((data: Partial<Edition>[]) =>
       Promise.resolve([{ ...data[0], _id: nextId }]),
@@ -96,21 +98,24 @@ describe('EditionsService', () => {
       snapshots as unknown as RankingSnapshotsService,
     );
   });
-  afterEach(() => jest.useRealTimers());
+  afterEach(() => {
+    jest.restoreAllMocks();
+    jest.useRealTimers();
+  });
 
-  it('atomically finalizes the edition, expires pending deadlines and creates the next opening one minute later', async () => {
+  it('atomically finalizes official voting, freezes the edition and creates the next opening one minute later', async () => {
     const result = await service.close(id.toHexString(), userId);
-    expect(result.closed.finalRanking.totalPoints).toBe(9);
-    expect(result.closed.finalRanking.entries[0]).not.toHaveProperty('name');
-    expect(result.closed.finalRanking.entries[0]).not.toHaveProperty('avatar');
-    expect(result.opened.opensAt).toBe('2026-12-20T09:01:00.000Z');
-    expect(result.opened.name).toBe('Fangón de Oro 2027');
-    expect(result.opened.expectedEndsAt).toBe('2027-12-31T22:59:59.999Z');
+    expect(result.closed.finalRanking!.totalPoints).toBe(9);
+    expect(result.closed.finalRanking!.entries[0]).not.toHaveProperty('name');
+    expect(result.closed.finalRanking!.entries[0]).not.toHaveProperty('avatar');
+    expect(result.opened!.opensAt).toBe('2026-12-20T09:01:00.000Z');
+    expect(result.opened!.name).toBe('Fangón de Oro 2027');
+    expect(result.opened!.expectedEndsAt).toBe('2027-12-31T22:59:59.999Z');
     expect(events.updateMany).toHaveBeenCalledWith(
       {
         editionId: id,
         status: EventStatus.OPEN,
-        endDate: { $lte: new Date() },
+        $or: [{ isTest: { $ne: true } }, { endDate: { $lte: new Date() } }],
       },
       { $set: { status: EventStatus.CLOSED } },
       { session },
@@ -124,13 +129,62 @@ describe('EditionsService', () => {
     expect(connection.transaction).toHaveBeenCalledTimes(1);
   });
 
-  it('blocks closure when an event still has time to vote', async () => {
-    events.exists.mockReturnValue(query({ _id: eventId }));
-    await expect(service.close(id.toHexString(), userId)).rejects.toMatchObject(
-      { status: 409 },
+  it('projects only published participants', async () => {
+    const entries = Array.from({ length: 24 }, (_, i) => ({
+      id: new Types.ObjectId().toHexString(),
+      position: i + 1,
+      points: 24 - i,
+    }));
+    editions.findById.mockReturnValue(
+      query({
+        ...edition,
+        status: 'closed',
+        closedAt: new Date(),
+        revealStartedAt: new Date(),
+        revealIntervalSeconds: 10,
+        revealBatchSize: 4,
+        finalRanking: { entries, leaderIds: [entries[0].id], totalPoints: 300 },
+      }),
     );
-    expect(editions.create).not.toHaveBeenCalled();
-    expect(snapshots.capture).not.toHaveBeenCalled();
+    snapshots.withProfiles.mockImplementation(async (ranking) => ranking);
+    const editionId = id.toHexString();
+    const result = await service.gala(editionId);
+    expect(result).toMatchObject({
+      status: 'REVEALING',
+      currentBatch: 1,
+      revealedCount: 4,
+      totalBatches: 6,
+    });
+    expect(result.ranking.map(({ id }) => id)).toEqual(
+      entries.slice(-4).map(({ id }) => id),
+    );
+    expect(JSON.stringify(result)).not.toContain(entries[0].id);
+  });
+
+  it('only advertises official results once their gala completes', async () => {
+    const started = new Date();
+    editions.find.mockReturnValue(
+      query([
+        {
+          ...edition,
+          status: 'closed',
+          closedAt: started,
+          revealStartedAt: started,
+          revealIntervalSeconds: 10,
+          revealBatchSize: 4,
+          finalRanking: {
+            entries: Array.from({ length: 24 }, (_, i) => ({
+              position: i + 1,
+            })),
+          },
+        },
+      ]),
+    );
+    expect((await service.list())[0].resultsPublished).toBe(false);
+    jest.advanceTimersByTime(50000);
+    expect((await service.list())[0].resultsPublished).toBe(false);
+    jest.advanceTimersByTime(25000);
+    expect((await service.list())[0].resultsPublished).toBe(true);
   });
 
   it('does not expose awards before edition closure', async () => {
@@ -174,8 +228,8 @@ describe('EditionsService', () => {
       }),
     );
     snapshots.withProfiles.mockResolvedValue({
-      ...closed.finalRanking,
-      entries: closed.finalRanking.entries.map((entry) => ({
+      ...closed.finalRanking!,
+      entries: closed.finalRanking!.entries.map((entry) => ({
         ...entry,
         name: 'Nombre actual',
         avatar: 'current.jpg',
@@ -194,25 +248,48 @@ describe('EditionsService', () => {
 
   it('saves generated awards with the final ranking in the closure transaction', async () => {
     const result = await service.close(id.toHexString(), userId);
-    expect(result.closed.awards.gold[0].id).toBe(userId.toHexString());
+    expect(result.closed.awards!.gold[0].id).toBe(userId.toHexString());
     expect(editions.updateOne).toHaveBeenCalledWith(
       { _id: id },
       {
         $set: {
           finalRanking: result.closed.finalRanking,
           awards: result.closed.awards,
+          revealStartedAt: new Date(),
+          revealIntervalSeconds: 1800,
+          revealBatchSize: 5,
         },
       },
       { session },
     );
   });
 
-  it('rejects a repeated closure without creating another edition', async () => {
-    editions.findOneAndUpdate.mockReturnValue(query(null));
-    await expect(service.close(id.toHexString(), userId)).rejects.toMatchObject(
-      { status: 409 },
+  it('returns the original closure and skips recomputation on retry', async () => {
+    const original = await service.close(id.toHexString(), userId);
+    const stored = {
+      ...edition,
+      status: 'closed',
+      closedAt: new Date(),
+      finalRanking: original.closed.finalRanking,
+      awards: original.closed.awards,
+    };
+    editions.findById.mockReturnValue(query(stored));
+    editions.findOne.mockReturnValue(
+      query({
+        ...edition,
+        _id: nextId,
+        number: 2027,
+        name: original.opened!.name,
+        opensAt: new Date(original.opened!.opensAt),
+        expectedEndsAt: new Date(original.opened!.expectedEndsAt),
+      }),
     );
-    expect(editions.create).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(60000);
+    await expect(service.close(id.toHexString(), userId)).resolves.toEqual(
+      original,
+    );
+    expect(editions.create).toHaveBeenCalledTimes(1);
+    expect(snapshots.latest).toHaveBeenCalledTimes(1);
   });
 
   it('assigns the active edition inside the event creation transaction', async () => {
@@ -284,11 +361,6 @@ describe('EditionsService', () => {
   });
   it('excludes test events from edition closure requirements and captured contributions', async () => {
     await service.close(id.toHexString(), userId);
-    expect(events.exists).toHaveBeenCalledWith({
-      editionId: id,
-      status: EventStatus.OPEN,
-      isTest: { $ne: true },
-    });
     expect(events.find).toHaveBeenCalledWith({
       editionId: id,
       status: EventStatus.CLOSED,

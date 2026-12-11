@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { ApiError, request } from '../../api'
 import { useAuthStore } from '../../stores/auth'
 interface ResponseEntry {
@@ -18,6 +18,26 @@ const filteredEntries = computed(() =>
       (props.scores.includes('*') || props.scores.includes(String(entry.points))),
   ),
 )
+const pageSize = 20
+const page = ref(1)
+const pageSummary = ref<HTMLElement>()
+const pageCount = computed(() => Math.ceil(filteredEntries.value.length / pageSize))
+const pageStart = computed(() => (page.value - 1) * pageSize)
+const pageEntries = computed(() =>
+  filteredEntries.value.slice(pageStart.value, pageStart.value + pageSize),
+)
+
+async function changePage(nextPage: number) {
+  if (nextPage < 1 || nextPage > pageCount.value) return
+  page.value = nextPage
+  await nextTick()
+  pageSummary.value?.focus()
+}
+
+watch([() => props.eventIds, () => props.recipients, () => props.scores], () => {
+  page.value = 1
+})
+
 const loading = ref(false)
 const error = ref('')
 // Reuse closed-event responses when changing filters, bounded to this view's lifetime.
@@ -93,15 +113,44 @@ onUnmounted(() => {
       <p v-if="!filteredEntries.length" class="overview-message">
         No hay respuestas para los filtros seleccionados.
       </p>
-      <ul v-else class="event-responses">
-        <li v-for="(entry, index) in filteredEntries" :key="index">
-          <p>{{ entry.justification }}</p>
-          <small class="response-recipient"
-            >(Voto para {{ entry.participantName }} · {{ entry.points }}
-            {{ entry.points === 1 ? 'punto' : 'puntos' }})</small
+      <template v-else>
+        <p ref="pageSummary" class="responses-page-summary" tabindex="-1">
+          Respuestas {{ pageStart + 1 }}–{{ pageStart + pageEntries.length }} de
+          {{ filteredEntries.length }}
+        </p>
+        <ul class="event-responses">
+          <li v-for="(entry, index) in pageEntries" :key="pageStart + index">
+            <p>{{ entry.justification }}</p>
+            <small class="response-recipient"
+              >(Voto para {{ entry.participantName }} · {{ entry.points }}
+              {{ entry.points === 1 ? 'punto' : 'puntos' }})</small
+            >
+          </li>
+        </ul>
+        <nav
+          v-if="pageCount > 1"
+          class="responses-pagination"
+          aria-label="Paginación de respuestas"
+        >
+          <button
+            class="overview-button"
+            type="button"
+            :disabled="page === 1"
+            @click="changePage(page - 1)"
           >
-        </li>
-      </ul>
+            Anterior
+          </button>
+          <span>Página {{ page }} de {{ pageCount }}</span>
+          <button
+            class="overview-button"
+            type="button"
+            :disabled="page === pageCount"
+            @click="changePage(page + 1)"
+          >
+            Siguiente
+          </button>
+        </nav>
+      </template>
     </template>
   </section>
 </template>
@@ -126,6 +175,24 @@ onUnmounted(() => {
   white-space: pre-wrap;
   font-size: 16px;
   line-height: 1.7;
+}
+.responses-page-summary {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.responses-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 13px;
+}
+.responses-pagination button:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 .response-recipient {
   display: block;

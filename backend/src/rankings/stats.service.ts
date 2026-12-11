@@ -1,3 +1,4 @@
+import { receivedVotes } from '../votes/score';
 import { publication } from './publication';
 import { EditionsService } from '../editions/editions.service';
 import { Types } from 'mongoose';
@@ -36,26 +37,19 @@ export class StatsService {
           : editionId
             ? (snapshot?.editions?.[editionId] ?? [])
             : [];
-    const ranking = await this.snapshots.withParticipation(
-      entries,
-      editionId ?? undefined,
-    );
-    const visible =
-      role === 'ADMIN' || publication(edition).state === 'published';
-    const people = (visible ? ranking.entries : []).map((entry) => {
-      const ones =
-        entry.points - 5 * entry.fivePointVotes - 3 * entry.threePointVotes;
-      return {
-        id: entry.id,
-        name: entry.name,
-        avatar: entry.avatar ?? null,
-        eventsParticipated: entry.eventsParticipated ?? 0,
-        fives: entry.fivePointVotes,
-        threes: entry.threePointVotes,
-        ones,
-        received: entry.fivePointVotes + entry.threePointVotes + ones,
-      };
-    });
+    const editions = await this.editions.list();
+    const visible = edition
+      ? publication(edition).state === 'published'
+      : role === 'ADMIN' &&
+        editions.every(
+          (item) =>
+            item.resultsPublished !== false ||
+            !snapshot?.editions?.[item.id]?.length,
+        );
+    const people =
+      visible && entries.length
+        ? await this.people(entries, editionId ?? undefined)
+        : [];
     const definitions = [
       {
         id: 'mister-five',
@@ -85,12 +79,53 @@ export class StatsService {
         field: 'received',
         minimum: true,
       },
+      {
+        id: 'events-won',
+        title: 'Ganó más eventos',
+        description: 'Primer puesto en más eventos',
+        field: 'wins',
+        minimum: false,
+        unit: 'events',
+      },
+      {
+        id: 'events-voted',
+        title: 'Fue votado en más eventos',
+        description: 'Recibió al menos un voto en cada evento contado',
+        field: 'voted',
+        minimum: false,
+        unit: 'events',
+      },
+      {
+        id: 'events-fewest-votes',
+        title: 'Más eventos con menos votos',
+        description: 'Veces que recibió el menor número de votos del evento',
+        field: 'fewest',
+        minimum: false,
+        unit: 'events',
+      },
+      {
+        id: 'distinct-voters',
+        title: 'Fue votado por más personas distintas',
+        description: 'Cada votante cuenta una vez por participante',
+        field: 'distinctVoters',
+        minimum: false,
+        unit: 'people',
+      },
+      {
+        id: 'events-participated',
+        title: 'Participó en más eventos',
+        description: 'Participaciones en eventos oficiales cerrados',
+        field: 'eventsParticipated',
+        minimum: false,
+        unit: 'events',
+      },
     ] as const;
     return {
       scope,
       editionId,
       editionName: edition?.name ?? null,
-      editions: await this.editions.list(),
+      editions,
+      locked: !visible,
       calculatedAt:
         edition?.status === 'closed'
           ? (edition.closedAt?.toISOString() ?? null)
@@ -99,7 +134,9 @@ export class StatsService {
             : null,
       awards: !people.length
         ? []
-        : definitions.map(({ id, title, description, field, minimum }) => {
+        : definitions.map((definition) => {
+            const { id, title, description, field, minimum } = definition;
+            const sharesTies = 'unit' in definition;
             const counts = people.map((person) => person[field]);
             const votes = minimum ? Math.min(...counts) : Math.max(...counts);
             const winners =
@@ -110,13 +147,35 @@ export class StatsService {
               0,
               ...winners.map((person) => person.eventsParticipated),
             );
+            const compare = (
+              a: (typeof people)[number],
+              b: (typeof people)[number],
+            ) =>
+              (minimum ? a[field] - b[field] : b[field] - a[field]) ||
+              (sharesTies ? 0 : b.eventsParticipated - a.eventsParticipated);
+            const leaders = people
+              .filter((person) => minimum || person[field] > 0)
+              .sort(compare)
+              .slice(0, 5);
+            let position = 1;
+            const ranking = leaders.map((person, index) => {
+              if (index && compare(leaders[index - 1], person) !== 0)
+                position = index + 1;
+              const { id, name, avatar } = person;
+              return { id, name, avatar, position, value: person[field] };
+            });
             return {
               id,
               title,
               description,
+              ranking,
               votes,
+              ...(sharesTies ? { unit: definition.unit } : {}),
               people: winners
-                .filter((person) => person.eventsParticipated === participation)
+                .filter(
+                  (person) =>
+                    sharesTies || person.eventsParticipated === participation,
+                )
                 .map(({ id, name, avatar }) => ({
                   id,
                   name,
@@ -125,5 +184,31 @@ export class StatsService {
             };
           }),
     };
+  }
+
+  private async people(entries: SnapshotEntry[], editionId?: string) {
+    const [ranking, { wins, voted, fewest, distinctVoters }] =
+      await Promise.all([
+        this.snapshots.withParticipation(entries, editionId),
+        this.snapshots.eventAwardCounts(editionId),
+      ]);
+    return ranking.entries.map((entry) => {
+      const ones =
+        entry.points - 5 * entry.fivePointVotes - 3 * entry.threePointVotes;
+      return {
+        id: entry.id,
+        name: entry.name,
+        avatar: entry.avatar ?? null,
+        eventsParticipated: entry.eventsParticipated ?? 0,
+        wins: wins.get(entry.id) ?? 0,
+        voted: voted.get(entry.id) ?? 0,
+        fewest: fewest.get(entry.id) ?? 0,
+        distinctVoters: distinctVoters.get(entry.id) ?? 0,
+        fives: entry.fivePointVotes,
+        threes: entry.threePointVotes,
+        ones,
+        received: receivedVotes(entry),
+      };
+    });
   }
 }

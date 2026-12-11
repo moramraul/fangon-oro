@@ -11,12 +11,13 @@ interface Stats {
   editionId: string | null
   editionName: string | null
   calculatedAt: string | null
+  locked: boolean
   awards: {
     id: string
     title: string
     description: string
-    votes: number
-    people: { id: string; name: string; avatar: string | null }[]
+    unit?: 'events' | 'people'
+    ranking: { id: string; name: string; avatar: string | null; position: number; value: number }[]
   }[]
 }
 const auth = useAuthStore()
@@ -29,6 +30,7 @@ const selectedEdition = computed(() =>
   availableEditions.value.find((edition) => edition.id === selected.value),
 )
 let requestId = 0
+let refreshTimer: ReturnType<typeof setInterval>
 async function load(selection = selected.value) {
   if (!auth.token) return
   const currentRequest = ++requestId
@@ -42,6 +44,11 @@ async function load(selection = selected.value) {
       auth.token,
     )
     if (currentRequest !== requestId) return
+    const latestClosed = response.editions.find((edition) => edition.status === 'closed')
+    if (selection === null && latestClosed && latestClosed.id !== response.editionId) {
+      await load(latestClosed.id)
+      return
+    }
     data.value = response
     selected.value = response.scope === 'global' ? 'global' : response.editionId
   } catch (cause) {
@@ -63,13 +70,30 @@ function initials(name: string) {
     .join('')
     .toUpperCase()
 }
+function formatValue(value: number, unit?: 'events' | 'people') {
+  if (unit === 'events') return `${value} ${value === 1 ? 'evento' : 'eventos'}`
+  if (unit === 'people') return `${value} ${value === 1 ? 'persona' : 'personas'}`
+  return `${value} ${value === 1 ? 'voto' : 'votos'}`
+}
 const dateFormat = new Intl.DateTimeFormat('es-ES', {
   dateStyle: 'medium',
   timeStyle: 'short',
   timeZone: 'Europe/Madrid',
 })
-onMounted(() => void load())
+onMounted(() => {
+  void load()
+  refreshTimer = setInterval(() => {
+    if (
+      data.value?.locked &&
+      !loading.value &&
+      !document.hidden &&
+      (selected.value !== 'global' || auth.user?.role === 'ADMIN')
+    )
+      void load()
+  }, 15000)
+})
 onUnmounted(() => {
+  clearInterval(refreshTimer)
   requestId++
 })
 </script>
@@ -97,6 +121,7 @@ onUnmounted(() => {
       </button>
       <button
         class="overview-button"
+        v-if="auth.user?.role === 'ADMIN'"
         :class="{ 'overview-button--gold': selected === 'global' }"
         :aria-pressed="selected === 'global'"
         type="button"
@@ -110,8 +135,14 @@ onUnmounted(() => {
       <p>{{ error }}</p>
       <button class="overview-button" type="button" @click="load()">Volver a intentar</button>
     </div>
+    <p v-else-if="data?.locked" class="overview-message" role="status">
+      Las estadísticas estarán disponibles cuando se revele el ganador de la temporada.
+      <a v-if="selectedEdition?.status === 'closed'" :href="`#/reveal/${selectedEdition.id}`">
+        Seguir la revelación
+      </a>
+    </p>
     <p v-else-if="!data?.awards.length" class="overview-message" role="status">
-      Aun no hay estadísticas para mostrar
+      Aún no hay estadísticas para mostrar
     </p>
     <template v-else>
       <p v-if="data.calculatedAt" class="overview-ranking-edition stats-updated">
@@ -124,18 +155,26 @@ onUnmounted(() => {
           class="stats-card"
           :aria-labelledby="`stats-${award.id}`"
         >
-          <h2 :id="`stats-${award.id}`">{{ award.title }}</h2>
-          <p class="stats-description">{{ award.description }}</p>
-          <ul v-if="award.people.length" class="stats-people">
-            <li v-for="person in award.people.slice(0, 1)" :key="person.id">
-              <div class="stats-avatar">
+          <header class="stats-card-heading">
+            <h2 :id="`stats-${award.id}`">{{ award.title }}</h2>
+            <p class="stats-description">{{ award.description }}</p>
+          </header>
+          <ol v-if="award.ranking.length" class="stats-leaderboard">
+            <li
+              v-for="(person, index) in award.ranking"
+              :key="person.id"
+              :class="{ 'stats-leader': index === 0 }"
+            >
+              <span class="stats-position">{{ person.position }}.º</span>
+              <strong class="stats-name">{{ person.name }}</strong>
+              <span class="stats-value">{{ formatValue(person.value, award.unit) }}</span>
+              <div v-if="index === 0" class="stats-avatar">
                 <img v-if="person.avatar" :src="person.avatar" alt="" />
                 <span v-else aria-hidden="true">{{ initials(person.name) }}</span>
               </div>
-              <strong>{{ person.name }}</strong>
             </li>
-          </ul>
-          <p v-else class="stats-description">Todavía nadie ha recibido este tipo de voto.</p>
+          </ol>
+          <p v-else class="stats-description stats-empty">Aún no hay clasificados.</p>
         </section>
       </div>
     </template>

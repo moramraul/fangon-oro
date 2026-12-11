@@ -1,4 +1,4 @@
-import { publication } from '../rankings/publication';
+import { galaPublication, publication } from '../rankings/publication';
 import { requireClosedEvent } from '../events/require-closed-event';
 import { EditionsService } from '../editions/editions.service';
 import { RankingSnapshotsService } from '../rankings/snapshots/ranking-snapshots.service';
@@ -65,6 +65,11 @@ export class OverviewService {
           : (snapshot?.editions?.[editionId!] ?? []);
     const release = publication(edition);
     const admin = user.role === 'ADMIN';
+    const revealedIds = new Set(
+      reveal && edition
+        ? galaPublication(edition).entries.map(({ entry }) => entry.id)
+        : [],
+    );
     const ranking =
       edition?.status === 'closed' && edition.finalRanking
         ? await this.snapshots.withProfiles(edition.finalRanking)
@@ -89,9 +94,7 @@ export class OverviewService {
       standings: ranking.entries
         .filter(
           (entry) =>
-            admin ||
-            release.state === 'published' ||
-            (reveal && release.positions.includes(entry.position)),
+            admin || release.state === 'published' || revealedIds.has(entry.id),
         )
         .map((entry) => ({
           id: entry.id,

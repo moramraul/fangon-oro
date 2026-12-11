@@ -12,6 +12,9 @@ export class Edition {
   @Prop({ required: true }) opensAt!: Date;
   @Prop({ required: true }) expectedEndsAt!: Date;
   @Prop() closedAt?: Date;
+  @Prop() revealStartedAt?: Date;
+  @Prop() revealIntervalSeconds?: number;
+  @Prop() revealBatchSize?: number;
   @Prop({ type: MongoSchema.Types.ObjectId }) closedBy?: Types.ObjectId;
   @Prop({ default: 0 }) revision!: number;
   @Prop({ type: MongoSchema.Types.Mixed }) finalRanking?: SnapshotRanking;

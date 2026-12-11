@@ -85,8 +85,19 @@ async function load() {
     ])
     if (current !== revision) return
     editions.value = editionData
+    const published = new Set(
+      editionData.filter((edition) => edition.resultsPublished).map((edition) => edition.id),
+    )
     events.value = data
-      .filter((event) => event.status === 'closed' && event.hasResponses)
+      .filter(
+        (event) =>
+          event.status === 'closed' &&
+          event.hasResponses &&
+          (auth.user?.role === 'ADMIN' ||
+            event.isTest ||
+            !event.editionId ||
+            published.has(event.editionId)),
+      )
       .sort(
         (a, b) => (b.endDate ? Date.parse(b.endDate) : 0) - (a.endDate ? Date.parse(a.endDate) : 0),
       )

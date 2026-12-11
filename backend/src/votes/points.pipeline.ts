@@ -1,15 +1,14 @@
 import { PipelineStage } from 'mongoose';
 // Legacy single-candidate ballots contribute one point.
+export const ballotAllocations = {
+  $ifNull: ['$allocations', [{ votedUserId: '$votedUserId', points: 1 }]],
+};
+
 export function pointsPipeline(): PipelineStage[] {
   return [
     {
       $project: {
-        allocations: {
-          $ifNull: [
-            '$allocations',
-            [{ votedUserId: '$votedUserId', points: 1 }],
-          ],
-        },
+        allocations: ballotAllocations,
       },
     },
     { $unwind: '$allocations' },

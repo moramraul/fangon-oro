@@ -10,7 +10,7 @@ Una clave ?nica por evento evita guardar o sumar dos veces un cierre. Un documen
 
 Todas las rutas requieren JWT:
 
-Los eventos cerrados se leen siempre de su `eventRanking` guardado: tanto `GET /events/:eventId/ranking` como `GET /events/:eventId/results` y `GET /overview/events/:id/results`. Los eventos abiertos no tienen resultados ni clasificaciones: estas rutas devuelven 409 hasta el cierre. Los permisos y las restricciones de edición de cada ruta se mantienen; la ruta de resultados de overview sigue limitada al año actual. Si falta el snapshot de un evento cerrado después de reconciliar, se devuelve 503 para reintentar, sin recalcular un resultado que podría haber cambiado.
+Los eventos cerrados se leen siempre de su `eventRanking` guardado: tanto `GET /events/:eventId/ranking` como `GET /events/:eventId/results` y `GET /overview/events/:id/results`. Los eventos abiertos no tienen resultados ni clasificaciones: estas rutas devuelven 409 hasta el cierre. Los permisos y las restricciones de edición de cada ruta se mantienen; la ruta de resultados de overview permite consultar ediciones anteriores. Si falta el snapshot de un evento cerrado después de reconciliar, se devuelve 503 para reintentar, sin recalcular un resultado que podría haber cambiado.
 
 La general y cada edición suman exclusivamente los puntos y contadores de desempate de los snapshots individuales. Nunca suman clasificaciones generales previas ni vuelven a consultar votos de eventos ya guardados. Los snapshots existentes no se sobrescriben. Los nuevos incluyen portada, número de votaciones y número de participantes. En `/events/:eventId/results`, los snapshots antiguos que no almacenaban el número de votaciones devuelven `totalVotes` y `participationPercentage` como null; conservan intactos sus puntos y posiciones.
 
@@ -27,13 +27,10 @@ Los snapshots preservan resultados, pero no son copias de seguridad de las papel
 No se calculan clasificaciones temporales. Los snapshots se generan exclusivamente al cerrar un evento. Las rutas de resultados rechazan eventos abiertos con 409, incluso para ADMIN. La consulta del voto propio y el formulario de votacion mantienen su funcionamiento.
 
 
-### Publicacion de la clasificacion de temporada
+### Publicación de la clasificación de temporada
 
-- La general se sigue calculando al cerrar cada evento. Durante la temporada, solo ADMIN recibe los puestos desde `/overview`; `/rankings/general` tambien requiere ADMIN.
-- Al cerrar explicitamente la edicion con `POST /editions/:id/close`, comienza la revelacion de su clasificacion final congelada. Cerrar un evento por si solo no cierra la temporada.
-- Se publican inmediatamente los cinco ultimos puestos, despues cinco puestos distintos cada 30 minutos; los empates se publican juntos y los ganadores al final. El ultimo bloque puede tener menos de cinco puestos. El reloj parte de `closedAt`, persiste entre reinicios y se aplica en el servidor.
-- `/overview` incluye `publication.state` (`hidden`, `revealing`, `published`, `admin`) y `nextRevealAt`; solo devuelve nombres y puntos de puestos publicados a USER. La pagina de clasificaciones consulta las novedades cada 30 segundos durante la revelacion.
-- Los premios y estadisticas de una edicion quedan ocultos a USER hasta completar la revelacion. La general global y sus estadisticas quedan reservadas a ADMIN para no filtrar la temporada activa. Las ediciones cerradas pueden consultarse individualmente en Historica.
-- Los resultados individuales de eventos requieren ADMIN o que la revelacion de su edicion haya terminado, tanto en `/overview/events/:id/results` como en `/events/:eventId/ranking`. ADMIN tiene un acceso a la general privada desde Administracion de eventos.
+La [gala de clasificación final](ranking-gala.md) comienza al cerrar la edición. La general y las estadísticas de una edición siguen ocultas para usuarios normales hasta que termina la publicación. La general histórica y sus estadísticas están reservadas a ADMIN.
 
-La revelacion tiene su propia vista `#/reveal/:editionId` y endpoint autenticado `GET /overview/reveal/:editionId`. Solo este endpoint publica puestos parciales. La vista habitual de clasificaciones y `/overview` no muestran puestos durante la revelacion; se desbloquean al publicarse el ganador.
+Las rutas de resultados de eventos oficiales con edición (`/events/:eventId/ranking`, `/events/:eventId/results` y `/overview/events/:id/results`) y su muro de respuestas requieren ADMIN o una gala completa. Cada ruta conserva sus permisos previos de acceso al evento.
+
+La vista `#/reveal/:editionId` consulta `GET /editions/:id/gala`. El endpoint anterior `GET /overview/reveal/:editionId` conserva su formato y aplica el mismo calendario.

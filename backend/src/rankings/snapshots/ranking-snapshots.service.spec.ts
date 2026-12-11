@@ -57,6 +57,67 @@ describe('RankingSnapshotsService', () => {
     ]);
     expect(result.leaderIds).toEqual(['b']);
   });
+  it('counts event wins, recipients and the fewest votes, including ties', async () => {
+    const a = { id: 'a', points: 5, fivePointVotes: 1 };
+    const b = { id: 'b', points: 3 };
+    const c = { id: 'c', points: 0 };
+    snapshots.find.mockReturnValue(
+      query([
+        { eventRanking: { leaderIds: ['a', 'b'], entries: [a, a, b, c] } },
+        { eventRanking: { leaderIds: ['a'], entries: [a, c] } },
+        { eventRanking: { leaderIds: [], entries: [c] } },
+        { eventRanking: { leaderIds: ['a'], entries: [a, b] } },
+        {
+          eventRanking: {
+            leaderIds: ['a', 'b'],
+            entries: [a, { ...a, id: 'b' }],
+          },
+        },
+      ]),
+    );
+    expect(await service.eventAwardCounts()).toEqual({
+      wins: new Map([
+        ['a', 4],
+        ['b', 2],
+      ]),
+      voted: new Map([
+        ['a', 4],
+        ['b', 3],
+      ]),
+      distinctVoters: new Map(),
+      fewest: new Map([
+        ['c', 2],
+        ['a', 2],
+        ['b', 1],
+      ]),
+    });
+    expect(snapshots.find).toHaveBeenCalledWith({
+      key: { $ne: '__lock__' },
+      'event.editionId': { $exists: true },
+    });
+  });
+  it('counts unique voter and recipient pairs only in snapshotted events', async () => {
+    snapshots.find.mockReturnValue(query([{ key: id.toHexString() }]));
+    votes.aggregate.mockReturnValue(query([{ _id: userId, count: 3 }]));
+
+    const result = await service.eventAwardCounts(editionId.toHexString());
+
+    expect(result.distinctVoters).toEqual(new Map([[userId.toHexString(), 3]]));
+    expect(votes.aggregate).toHaveBeenCalledWith([
+      { $match: { eventId: { $in: [id] } } },
+      expect.objectContaining({
+        $project: { voterId: 1, allocations: expect.any(Object) },
+      }),
+      { $unwind: '$allocations' },
+      expect.objectContaining({ $match: expect.any(Object) }),
+      {
+        $group: {
+          _id: { recipient: '$allocations.votedUserId', voter: '$voterId' },
+        },
+      },
+      { $group: { _id: '$_id.recipient', count: { $sum: 1 } } },
+    ]);
+  });
   const id = new Types.ObjectId();
   const editionId = new Types.ObjectId();
   const userId = new Types.ObjectId();

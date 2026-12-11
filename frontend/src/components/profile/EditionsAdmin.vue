@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { ApiError, request, type EditionSummary } from '../../api'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { ApiError, request, type EditionSummary, type Gala } from '../../api'
 import { useAuthStore } from '../../stores/auth'
 import { refreshWinners } from '../../composables/useWinners'
 const auth = useAuthStore()
@@ -8,6 +8,12 @@ const editions = ref<EditionSummary[]>([])
 const loading = ref(true)
 const saving = ref(false)
 const reviewing = ref(false)
+const confirmation = ref<HTMLDialogElement>()
+const gala = ref<Gala | null>(null)
+const galaError = ref('')
+let galaTimer: ReturnType<typeof setTimeout> | undefined
+let galaRequest: AbortController | undefined
+let disposed = false
 const error = ref('')
 const success = ref('')
 const leaders = ref<string[]>([])
@@ -24,18 +30,48 @@ async function load() {
   error.value = ''
   try {
     editions.value = await request<EditionSummary[]>('/editions', {}, auth.token ?? undefined)
+    void loadGala()
   } catch (cause) {
     handleError(cause)
   } finally {
     loading.value = false
   }
 }
+async function loadGala() {
+  clearTimeout(galaTimer)
+  galaRequest?.abort()
+  const edition = editions.value.find((item) => item.status === 'closed')
+  if (!edition || !auth.token || disposed) return
+  const controller = new AbortController()
+  galaRequest = controller
+  try {
+    const status = await request<Gala>(
+      `/editions/${edition.id}/gala`,
+      {
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]),
+      },
+      auth.token,
+    )
+    if (controller.signal.aborted) return
+    gala.value = status
+    galaError.value = ''
+    if (status.nextRevealAt) {
+      const remaining = Date.parse(status.nextRevealAt) - Date.parse(status.serverNow)
+      galaTimer = setTimeout(loadGala, Math.max(1000, Math.min(15000, remaining)))
+    }
+  } catch {
+    if (controller.signal.aborted) return
+    galaError.value = 'No se ha podido actualizar el estado de la gala.'
+    galaTimer = setTimeout(loadGala, 15000)
+  }
+}
+
 function handleError(cause: unknown) {
   if (cause instanceof ApiError && cause.status === 401) auth.logout()
   else
     error.value =
       cause instanceof ApiError && cause.status === 409
-        ? 'No se puede cerrar: quedan votaciones abiertas, la edición ya se ha cerrado o aún no ha comenzado. Actualiza para comprobarlo.'
+        ? 'La edición todavía no ha comenzado. Actualiza para comprobar su estado.'
         : cause instanceof Error
           ? cause.message
           : 'No hemos podido gestionar la edición.'
@@ -59,6 +95,8 @@ async function review() {
       .map((entry) => entry.name)
     totalPoints.value = overview.standings.reduce((total, entry) => total + entry.points, 0)
     reviewing.value = true
+    await nextTick()
+    confirmation.value?.showModal()
   } catch (cause) {
     handleError(cause)
   } finally {
@@ -70,14 +108,17 @@ async function close() {
   saving.value = true
   error.value = ''
   try {
-    const result = await request<{ closed: EditionSummary; opened: EditionSummary }>(
+    const result = await request<{ closed: EditionSummary; opened: EditionSummary | null }>(
       `/editions/${active.value.id}/close`,
       { method: 'POST' },
       auth.token ?? undefined,
     )
     reviewing.value = false
     await refreshWinners(auth.token)
-    success.value = `${result.closed.name} cerrada. ${result.opened.name} admitirá eventos desde ${dates.format(new Date(result.opened.opensAt))}.`
+    success.value = `${result.closed.name} cerrada. La gala está en marcha.`
+    if (result.opened) {
+      success.value += ` ${result.opened.name} admite eventos desde ${dates.format(new Date(result.opened.opensAt))}.`
+    }
     await load()
   } catch (cause) {
     handleError(cause)
@@ -86,6 +127,11 @@ async function close() {
   }
 }
 onMounted(() => void load())
+onUnmounted(() => {
+  disposed = true
+  clearTimeout(galaTimer)
+  galaRequest?.abort()
+})
 </script>
 <template>
   <section
@@ -97,12 +143,19 @@ onMounted(() => void load())
     <p v-if="loading" role="status">Cargando ediciones…</p>
     <template v-else-if="active">
       <h3>{{ active.name }}</h3>
+      <a href="#/winners">Vista previa de premios</a>
       <p>Apertura: {{ dates.format(new Date(active.opensAt)) }}</p>
       <p>
         Fin orientativo: {{ dates.format(new Date(active.expectedEndsAt)) }}. El cierre es manual.
       </p>
-      <div v-if="reviewing" class="edition-close-review">
-        <h3>Confirmar el cierre de {{ active.name }}</h3>
+      <dialog
+        v-if="reviewing"
+        ref="confirmation"
+        class="edition-close-review"
+        aria-labelledby="edition-confirm-title"
+        @cancel.prevent="!saving && (reviewing = false)"
+      >
+        <h3 id="edition-confirm-title">Confirmar el cierre de {{ active.name }}</h3>
         <p>
           Clasificación actual: {{ totalPoints }} puntos.
           {{
@@ -112,29 +165,43 @@ onMounted(() => void load())
           }}
         </p>
         <p>
-          Se fijará la clasificación definitiva y se creará la siguiente edición, que admitirá
-          eventos un minuto después. El resultado final incluirá todos los cierres que se hayan
-          completado al confirmar. También se publicarán los premios en Ganadores.
+          La temporada se cerrará definitivamente y se bloquearán sus votaciones oficiales. La gala
+          empezará de inmediato con la clasificación congelada. Con 25 participantes, se revelarán
+          cinco tandas de cinco en dos horas con el intervalo habitual de 30 minutos.
         </p>
-        <p>Si queda algún evento abierto, el cierre no se realizará.</p>
+        <p v-if="error" role="alert">{{ error }}</p>
         <button type="button" :disabled="saving" @click="close">
-          {{ saving ? 'Cerrando…' : 'Confirmar cierre e iniciar siguiente edición' }}
+          {{ saving ? 'Cerrando…' : 'Confirmar cierre e iniciar gala' }}
         </button>
-        <button type="button" :disabled="saving" @click="reviewing = false">Cancelar</button>
-      </div>
-      <button v-else type="button" :disabled="saving" @click="review">
-        Cerrar edición e iniciar la siguiente
+        <button type="button" autofocus :disabled="saving" @click="reviewing = false">
+          Cancelar
+        </button>
+      </dialog>
+      <button type="button" :disabled="saving || reviewing" @click="review">
+        Cerrar temporada
       </button>
     </template>
-    <div v-if="error" role="alert">
+    <div v-if="error && !reviewing" role="alert">
       <p>{{ error }}</p>
       <button type="button" :disabled="saving" @click="load">Actualizar</button>
     </div>
     <p v-if="success" role="status">{{ success }}</p>
+    <p v-if="galaError" role="status">{{ galaError }}</p>
+    <div v-if="gala" aria-live="polite">
+      <h3>Gala · {{ gala.edition.name }}</h3>
+      <p>
+        {{ gala.status === 'COMPLETE' ? 'Clasificación completa' : 'Revelación en curso' }}.
+        {{ gala.currentBatch }} de {{ gala.totalBatches }} tandas completadas.
+      </p>
+      <p v-if="gala.nextRevealAt">
+        Próxima revelación a las {{ dates.format(new Date(gala.nextRevealAt)) }}.
+      </p>
+    </div>
     <ul v-if="editions.some((edition) => edition.status === 'closed')">
       <li v-for="edition in editions.filter((item) => item.status === 'closed')" :key="edition.id">
         {{ edition.name }} · Cerrada el
         {{ edition.closedAt ? dates.format(new Date(edition.closedAt)) : '—' }}
+        <a :href="`#/rankings/editions/${edition.id}`">Clasificación completa</a>
       </li>
     </ul>
   </section>
@@ -177,8 +244,17 @@ button:focus-visible {
   outline: 2px solid var(--gold);
   outline-offset: 3px;
 }
+a {
+  color: var(--gold);
+}
+.edition-close-review::backdrop {
+  background: #000a;
+}
 .edition-close-review {
-  padding: 12px;
+  max-width: min(460px, calc(100vw - 32px));
+  background: #17140f;
+  color: var(--muted);
+  padding: 20px;
   border: 1px solid #96702f;
   border-radius: 8px;
 }

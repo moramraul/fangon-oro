@@ -2,7 +2,7 @@
 
 Cada participante emite una sola votaci?n por evento, repartiendo 5, 3 y 1 punto entre tres candidatos distintos. No puede votarse a s? mismo (tampoco ADMIN). Todos los candidatos y el votante deben participar en el evento. Por tanto, para votar hacen falta al menos cuatro participantes. No se editan ni eliminan votaciones.
 
-Todas las rutas requieren JWT. El evento debe estar abierto y dentro del intervalo de votaci?n. Las consultas de resultados y voto propio conservan los permisos del detalle del evento: participantes o ADMIN.
+Todas las rutas requieren JWT. El evento debe estar abierto y dentro del intervalo de votaci?n. Las consultas de resultados y voto propio conservan los permisos del detalle del evento: participantes o ADMIN. Para consultar resultados oficiales de una edición, el usuario normal debe esperar a que termine su gala.
 
 ## Emitir votaci?n
 
@@ -72,6 +72,6 @@ No se calculan clasificaciones temporales. Los snapshots se generan exclusivamen
 
 El cuerpo de `POST /events/:eventId/votes` admite `justifications?: string[]`, con exactamente tres textos en el mismo orden que `candidateIds` (5, 3 y 1 puntos). Cada texto admite hasta 500 caracteres; se pueden enviar textos vacios u omitir el campo completo. Cada justificacion se almacena en su asignacion como `justification` y se devuelve en el voto propio. No cambia la puntuacion ni permite editar votos enviados.
 
-`GET /events/:eventId/responses` requiere JWT y los mismos permisos de detalle que la clasificacion del evento (participantes o ADMIN). Reutiliza la comprobacion de cierre de las clasificaciones: un evento abierto devuelve 409 antes de consultar las respuestas, incluido el acceso directo por HTTP.
+`GET /events/:eventId/responses` requiere JWT. Un evento abierto devuelve 409 antes de consultar las respuestas, incluso en acceso directo por HTTP. Para un evento oficial con edición, el usuario normal también debe esperar al final de la gala. Los eventos de prueba cerrados siguen mostrando sus respuestas.
 
 Devuelve exclusivamente una lista de `{ participantName: string, points: number, justification: string }`. Omite textos vacios o compuestos solo por espacios y los votos historicos sin justificacion. No incluye IDs, datos del autor, IDs de voto ni fechas. El orden se determina por nombre del destinatario, puntos y texto, sin agrupar por voto ni conservar el orden de envio. Los nombres se obtienen del snapshot del evento cuando esta disponible.

@@ -1,11 +1,9 @@
+import { receivedVotes } from '../votes/score';
 import { SnapshotRanking } from '../rankings/snapshots/ranking-snapshot.schema';
 
 // Podium ties share an award; Calzón de Oro always has a single winner.
 export function editionAwards(ranking: SnapshotRanking, random = Math.random) {
   const entries = ranking.entries;
-  // Points = 5a + 3b + c; received votes = a + b + c.
-  const receivedVotes = (entry: (typeof entries)[number]) =>
-    entry.points - 4 * entry.fivePointVotes - 2 * entry.threePointVotes;
   const compareLast = (
     a: (typeof entries)[number],
     b: (typeof entries)[number],

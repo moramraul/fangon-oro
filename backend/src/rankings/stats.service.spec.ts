@@ -21,11 +21,21 @@ describe('StatsService with explicit editions', () => {
     percentage: 0,
     position: 1,
   });
-  const snapshots = { withParticipation: jest.fn(), latest: jest.fn() };
+  const snapshots = {
+    withParticipation: jest.fn(),
+    eventAwardCounts: jest.fn(),
+    latest: jest.fn(),
+  };
   const editions = { current: jest.fn(), find: jest.fn(), list: jest.fn() };
   let service: StatsService;
   beforeEach(() => {
     jest.resetAllMocks();
+    snapshots.eventAwardCounts.mockResolvedValue({
+      wins: new Map(),
+      voted: new Map(),
+      fewest: new Map(),
+      distinctVoters: new Map(),
+    });
     snapshots.withParticipation.mockImplementation(
       async (entries: Ranking['entries']) =>
         Ranking.from(
@@ -33,11 +43,16 @@ describe('StatsService with explicit editions', () => {
           entries.reduce((sum, entry) => sum + entry.points, 0),
         ),
     );
-    editions.current.mockResolvedValue({
+    editions.current.mockImplementation(async () => ({
       _id: currentId,
       name: 'Current',
-      status: 'open',
-    });
+      status: 'closed',
+      closedAt: new Date('2026-01-01T00:00:00Z'),
+      finalRanking: {
+        entries:
+          (await snapshots.latest())?.editions?.[currentId.toHexString()] ?? [],
+      },
+    }));
     editions.list.mockResolvedValue([
       { id: currentId.toHexString(), name: 'Current' },
       { id: previousId.toHexString(), name: 'Previous' },
@@ -48,12 +63,23 @@ describe('StatsService with explicit editions', () => {
     );
   });
   it('hides cumulative statistics from participants during the season', async () => {
+    editions.current.mockResolvedValue({
+      _id: currentId,
+      name: 'Current',
+      status: 'open',
+    });
     snapshots.latest.mockResolvedValue({
       editions: { [currentId.toHexString()]: [person('a', 5, 1)] },
     });
     expect((await service.get()).awards).toEqual([]);
+    expect(snapshots.eventAwardCounts).not.toHaveBeenCalled();
   });
   it('has no awards for a newly opened edition despite previous snapshots', async () => {
+    editions.current.mockResolvedValue({
+      _id: currentId,
+      name: 'Current',
+      status: 'open',
+    });
     snapshots.latest.mockResolvedValue({
       editions: { [previousId.toHexString()]: [person('old', 9, 1, 1)] },
     });
@@ -74,7 +100,7 @@ describe('StatsService with explicit editions', () => {
     });
     const stats = await service.get(undefined, 'ADMIN');
     expect(
-      stats.awards.map((award) => ({
+      stats.awards.slice(0, 4).map((award) => ({
         votes: award.votes,
         ids: award.people.map((entry) => entry.id),
       })),
@@ -86,11 +112,81 @@ describe('StatsService with explicit editions', () => {
     ]);
     expect(stats.awards[0].people[0].avatar).toBe('a.jpg');
   });
+  it('adds event awards scoped to the edition and shares equal winning counts', async () => {
+    snapshots.latest.mockResolvedValue({
+      editions: {
+        [currentId.toHexString()]: [
+          { ...person('a', 5), eventsParticipated: 2 },
+          { ...person('b', 8), eventsParticipated: 4 },
+        ],
+      },
+    });
+    snapshots.eventAwardCounts.mockResolvedValue({
+      wins: new Map([
+        ['a', 1],
+        ['b', 1],
+      ]),
+      voted: new Map([
+        ['a', 2],
+        ['b', 1],
+      ]),
+      fewest: new Map([['b', 3]]),
+      distinctVoters: new Map([
+        ['a', 2],
+        ['b', 2],
+      ]),
+    });
+    const result = await service.get(undefined, 'ADMIN');
+    expect(snapshots.eventAwardCounts).toHaveBeenCalledWith(
+      currentId.toHexString(),
+    );
+    expect(
+      result.awards.slice(4).map((award) => ({
+        unit: award.unit,
+        count: award.votes,
+        ids: award.people.map(({ id }) => id).sort(),
+      })),
+    ).toEqual([
+      { unit: 'events', count: 1, ids: ['a', 'b'] },
+      { unit: 'events', count: 2, ids: ['a'] },
+      { unit: 'events', count: 3, ids: ['b'] },
+      { unit: 'people', count: 2, ids: ['a', 'b'] },
+      { unit: 'events', count: 4, ids: ['b'] },
+    ]);
+  });
+  it('ranks up to five per card, preserving tied places and ascending anti-fangon values', async () => {
+    const counts = [8, 6, 6, 4, 3, 2, 1, 0];
+    snapshots.latest.mockResolvedValue({
+      editions: {
+        [currentId.toHexString()]: counts.map((count, index) =>
+          person(String(index), count * 5, count),
+        ),
+      },
+    });
+    const stats = await service.get(undefined, 'ADMIN');
+    const [misterFive, misterThree, , antiFangon] = stats.awards;
+    expect(
+      misterFive.ranking.map(({ position, value }) => [position, value]),
+    ).toEqual([
+      [1, 8],
+      [2, 6],
+      [2, 6],
+      [4, 4],
+      [5, 3],
+    ]);
+    expect(misterFive.ranking[0].avatar).toBe('0.jpg');
+    expect(misterThree.ranking).toEqual([]);
+    expect(antiFangon.ranking.map(({ value }) => value)).toEqual([
+      0, 1, 2, 3, 4,
+    ]);
+  });
+
   it('uses the immutable final ranking for a closed edition even without event snapshots', async () => {
     editions.find.mockResolvedValue({
       _id: previousId,
       name: 'Previous',
       status: 'closed',
+      closedAt: new Date('2026-01-01T00:00:00Z'),
       finalRanking: Ranking.from([person('original', 5, 1)], 5),
     });
     snapshots.latest.mockResolvedValue(null);
@@ -98,6 +194,55 @@ describe('StatsService with explicit editions', () => {
       (await service.get(previousId.toHexString(), 'ADMIN')).awards[0].people[0]
         .id,
     ).toBe('original');
+  });
+  it('holds both edition and global statistics through the final animation', async () => {
+    const start = Date.now();
+    const entries = Array.from({ length: 25 }, (_, i) =>
+      person(String(i), 5, 1),
+    );
+    editions.find.mockResolvedValue({
+      _id: previousId,
+      status: 'closed',
+      closedAt: new Date(start),
+      revealStartedAt: new Date(start),
+      revealIntervalSeconds: 60,
+      revealBatchSize: 5,
+      finalRanking: Ranking.from(entries, 125),
+    });
+    editions.list.mockResolvedValue([
+      { id: previousId.toHexString(), resultsPublished: false },
+    ]);
+    snapshots.latest.mockResolvedValue({
+      generalRanking: Ranking.from(entries, 125),
+      editions: { [previousId.toHexString()]: entries },
+    });
+    const now = jest.spyOn(Date, 'now').mockReturnValue(start + 264999);
+    try {
+      for (const role of ['USER', 'ADMIN']) {
+        expect(await service.get(previousId.toHexString(), role)).toMatchObject(
+          {
+            locked: true,
+            awards: [],
+          },
+        );
+      }
+      expect(await service.get('global', 'ADMIN')).toMatchObject({
+        locked: true,
+        awards: [],
+      });
+      expect(snapshots.eventAwardCounts).not.toHaveBeenCalled();
+
+      now.mockReturnValue(start + 265000);
+      editions.list.mockResolvedValue([
+        { id: previousId.toHexString(), resultsPublished: true },
+      ]);
+      const published = await service.get(previousId.toHexString());
+      expect(published.locked).toBe(false);
+      expect(published.awards).toHaveLength(9);
+      expect((await service.get('global', 'ADMIN')).awards).toHaveLength(9);
+    } finally {
+      now.mockRestore();
+    }
   });
   it('uses the historical snapshot for global stats', async () => {
     snapshots.latest.mockResolvedValue({

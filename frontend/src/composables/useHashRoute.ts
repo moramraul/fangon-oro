@@ -21,7 +21,7 @@ type Route =
   | 'vote'
 export function readRoute(hash = location.hash): Route {
   if (/^#\/reveal\/[^/]+$/.test(hash)) return 'reveal'
-  if (hash === '#/winners') return 'winners'
+  if (hash === '#/winners' || /^#\/winners\/editions\/[^/]+$/.test(hash)) return 'winners'
   if (hash === '#/forgot-password') return 'forgot-password'
   if (hash.startsWith('#/reset-password?')) return 'reset-password'
   if (hash === '#/overview' || hash === '#/') return 'overview'

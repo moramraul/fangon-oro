@@ -34,20 +34,8 @@ interface Overview {
 }
 const props = defineProps<{ privateView?: boolean }>()
 const auth = useAuthStore()
-const privateAccess = computed(() => props.privateView && auth.user?.role === 'ADMIN')
-const countdownNow = ref(Date.now())
-// 17:00 in Madrid in December (CET).
-const revealAt = Date.parse('2026-12-12T17:00:00+01:00')
-const countdown = computed(() => {
-  const seconds = Math.max(0, Math.floor((revealAt - countdownNow.value) / 1000))
-  return [
-    { label: 'Días', value: Math.floor(seconds / 86400) },
-    { label: 'Horas', value: Math.floor(seconds / 3600) % 24 },
-    { label: 'Minutos', value: Math.floor(seconds / 60) % 60 },
-    { label: 'Segundos', value: seconds % 60 },
-  ]
-})
-let countdownTimer: ReturnType<typeof setInterval> | undefined
+const isAdmin = computed(() => auth.user?.role === 'ADMIN')
+const privateAccess = computed(() => props.privateView && isAdmin.value)
 const overview = ref<Overview | null>(null)
 const result = ref<{ name: string; image: string | null; standings: Standing[] } | null>(null)
 const eventId = ref('')
@@ -59,6 +47,10 @@ const activeEdition = computed(() =>
 )
 const closedEditions = computed(
   () => overview.value?.editions.filter((edition) => edition.status === 'closed') ?? [],
+)
+const historicalEdition = computed(() => (isAdmin.value ? 'global' : closedEditions.value[0]?.id))
+const galaEdition = computed(() =>
+  overview.value?.edition?.status === 'closed' ? overview.value.edition : closedEditions.value[0],
 )
 const loading = ref(true)
 const error = ref('')
@@ -73,7 +65,7 @@ const standings = computed(() =>
   eventId.value ? (result.value?.standings ?? []) : (overview.value?.standings ?? []),
 )
 const events = computed(() =>
-  historical.value
+  overview.value?.scope === 'global'
     ? []
     : (overview.value?.events
         .filter(
@@ -83,14 +75,11 @@ const events = computed(() =>
               (!!event.endDate &&
                 Date.parse(event.endDate) <= Date.parse(overview.value!.serverTime))),
         )
-        .sort((a, b) => (Date.parse(b.endDate ?? '') || 0) - (Date.parse(a.endDate ?? '') || 0)) ?? []),
+        .sort((a, b) => (Date.parse(b.endDate ?? '') || 0) - (Date.parse(a.endDate ?? '') || 0)) ??
+      []),
 )
 
 async function load() {
-  if (!privateAccess.value) {
-    loading.value = false
-    return
-  }
   const editionRoute = location.hash.match(/^#\/rankings\/editions\/([^/]+)$/)?.[1]
   if (editionRoute) {
     selectedEdition.value = editionRoute
@@ -222,10 +211,7 @@ async function selectHistoricalEdition(id: string) {
 function selectEdition(id: string | null) {
   selectedEdition.value = id
   historical.value = id === 'global' || closedEditions.value.some((edition) => edition.id === id)
-  if (eventId.value) {
-    eventId.value = ''
-    history.replaceState(null, '', '#/rankings')
-  }
+  if (!privateAccess.value) history.replaceState(null, '', '#/rankings')
   void load()
 }
 function onHashChange() {
@@ -236,13 +222,6 @@ function onHashChange() {
   void load()
 }
 onMounted(() => {
-  if (!privateAccess.value) {
-    loading.value = false
-    countdownTimer = setInterval(() => {
-      countdownNow.value = Date.now()
-    }, 1000)
-    return
-  }
   void load()
   refreshTimer = setInterval(() => {
     if (!eventId.value && overview.value?.publication.state === 'revealing') void load()
@@ -252,7 +231,6 @@ onMounted(() => {
 onUnmounted(() => {
   requestId++
   clearInterval(refreshTimer)
-  clearInterval(countdownTimer)
   window.removeEventListener('hashchange', onHashChange)
 })
 </script>
@@ -267,183 +245,172 @@ onUnmounted(() => {
       <h1 id="rankings-title">Clasificaciones</h1>
       <p v-if="privateAccess">Consulta los puntos acumulados y los resultados de cada evento.</p>
     </header>
-    <section
-      v-if="!privateAccess"
-      class="ranking-lock overview-panel"
-      aria-label="Clasificaciones reservadas"
-    >
-      <span class="ranking-lock-trophy" aria-hidden="true">??</span>
-      <p class="ranking-lock-message">
-        Para preservar la emoción de la recta final de la lucha por el trofeo, las clasificaciones
-        no se podrán consultar hasta la revelación del ganador el 12 de Diciembre a las 17:00
-      </p>
-      <p class="ranking-lock-timezone">12 de diciembre de 2026 · 17:00 · Hora de Madrid</p>
-      <div
-        class="ranking-countdown"
-        role="timer"
-        aria-label="Tiempo restante hasta la revelación"
-        aria-live="off"
+    <nav class="rankings-navigation" aria-label="Elegir vista">
+      <button
+        class="overview-button"
+        :class="{ 'overview-button--gold': !historical }"
+        :aria-pressed="!historical"
+        type="button"
+        @click="selectEdition(null)"
       >
-        <div v-for="unit in countdown" :key="unit.label" class="ranking-countdown-unit">
-          <strong>{{ String(unit.value).padStart(2, '0') }}</strong>
-          <span>{{ unit.label }}</span>
-        </div>
-      </div>
-      <p v-if="countdownNow >= revealAt" class="overview-message">
-        Ha llegado el momento de la revelación. Las clasificaciones se publicarán cuando se anuncie
-        el ganador.
+        {{ activeEdition?.name ?? 'Cargando edición…' }}
+      </button>
+      <button
+        v-for="edition in closedEditions"
+        :key="edition.id"
+        class="overview-button"
+        :class="{ 'overview-button--gold': selectedEdition === edition.id }"
+        :aria-pressed="selectedEdition === edition.id"
+        type="button"
+        @click="selectEdition(edition.id)"
+      >
+        {{ edition.name }}
+      </button>
+      <button
+        class="overview-button"
+        :class="{ 'overview-button--gold': selectedEdition === 'global' }"
+        :aria-pressed="selectedEdition === 'global'"
+        type="button"
+        :disabled="!historicalEdition"
+        @click="historicalEdition && selectEdition(historicalEdition)"
+      >
+        Histórica
+      </button>
+    </nav>
+    <p v-if="loading" class="overview-message" role="status">Cargando clasificación…</p>
+    <div v-else-if="error" class="overview-error" role="alert">
+      <p>{{ error }}</p>
+      <button class="overview-button" type="button" @click="load">Volver a intentar</button>
+    </div>
+    <section v-else class="overview-panel" aria-labelledby="ranking-title">
+      <header class="overview-panel-heading">
+        <h2 id="ranking-title">Clasificación</h2>
+      </header>
+      <p class="overview-ranking-edition">
+        {{ overview?.edition?.name ?? 'Todas las ediciones' }} · puntos acumulados
       </p>
-    </section>
-    <template v-else>
-      <nav class="rankings-navigation" aria-label="Elegir vista">
+      <nav v-if="historical" class="ranking-selector" aria-label="Elegir edición histórica">
         <button
-          class="overview-button"
-          :class="{ 'overview-button--gold': !historical }"
-          :aria-pressed="!historical"
+          v-if="isAdmin"
           type="button"
-          @click="selectEdition(null)"
+          :aria-pressed="selectedEdition === 'global'"
+          @click="selectHistoricalEdition('global')"
         >
-          {{ activeEdition?.name ?? 'Cargando edición…' }}
+          General
         </button>
         <button
-          class="overview-button"
-          :class="{ 'overview-button--gold': historical }"
-          :aria-pressed="historical"
+          v-for="edition in closedEditions"
+          :key="edition.id"
           type="button"
-          @click="selectEdition('global')"
+          :aria-pressed="selectedEdition === edition.id"
+          @click="selectHistoricalEdition(edition.id)"
         >
-          Histórica
+          {{ edition.name }}
         </button>
       </nav>
-      <p v-if="loading" class="overview-message" role="status">Cargando clasificación…</p>
-      <div v-else-if="error" class="overview-error" role="alert">
-        <p>{{ error }}</p>
-        <button class="overview-button" type="button" @click="load">Volver a intentar</button>
+      <nav
+        v-if="unlocked && overview?.scope === 'edition'"
+        class="ranking-selector"
+        aria-label="Elegir clasificación"
+      >
+        <button
+          type="button"
+          :aria-pressed="classificationTab === 'general'"
+          @click="selectTab('general')"
+        >
+          General
+        </button>
+        <button
+          type="button"
+          :aria-pressed="classificationTab === 'events'"
+          @click="selectTab('events')"
+        >
+          Eventos
+        </button>
+      </nav>
+      <div
+        v-if="unlocked && overview?.scope === 'edition' && classificationTab === 'events'"
+        class="ranking-event-filter"
+      >
+        <label for="ranking-event">Evento</label>
+        <select
+          id="ranking-event"
+          :value="eventId"
+          :disabled="!events.length"
+          @change="selectClassification(($event.target as HTMLSelectElement).value)"
+        >
+          <option v-if="!events.length" value="">No hay eventos finalizados</option>
+          <option v-for="event in events" :key="event.id" :value="event.id">
+            {{ event.name }}
+          </option>
+        </select>
       </div>
-      <section v-else class="overview-panel" aria-labelledby="ranking-title">
-        <header class="overview-panel-heading">
-          <h2 id="ranking-title">Clasificación</h2>
-        </header>
-        <p class="overview-ranking-edition">
-          {{ overview?.edition?.name ?? 'Todas las ediciones' }} · puntos acumulados
-        </p>
-        <nav v-if="historical" class="ranking-selector" aria-label="Elegir edición histórica">
-          <button
-            type="button"
-            :aria-pressed="selectedEdition === 'global'"
-            @click="selectHistoricalEdition('global')"
-          >
-            General
-          </button>
-          <button
-            v-for="edition in closedEditions"
-            :key="edition.id"
-            type="button"
-            :aria-pressed="selectedEdition === edition.id"
-            @click="selectHistoricalEdition(edition.id)"
-          >
-            {{ edition.name }}
-          </button>
-        </nav>
-        <nav v-else-if="unlocked" class="ranking-selector" aria-label="Elegir clasificación">
-          <button
-            type="button"
-            :aria-pressed="classificationTab === 'general'"
-            @click="selectTab('general')"
-          >
-            General
-          </button>
-          <button
-            type="button"
-            :aria-pressed="classificationTab === 'events'"
-            @click="selectTab('events')"
-          >
-            Eventos
-          </button>
-        </nav>
-        <div
-          v-if="!historical && unlocked && classificationTab === 'events'"
-          class="ranking-event-filter"
+      <p v-if="overview?.publication.state === 'hidden'" class="overview-message">
+        La clasificación de la edición abierta se publicará en la gala de cierre.
+        <a v-if="galaEdition" :href="`#/reveal/${galaEdition.id}`">
+          Ver clasificación final de {{ galaEdition.name }}
+        </a>
+      </p>
+      <p
+        v-if="classificationTab === 'general' && overview?.publication.state === 'admin'"
+        class="overview-message"
+      >
+        Vista de administración: clasificación completa, oculta para los participantes durante la
+        temporada.
+      </p>
+      <p v-if="overview?.publication.state === 'revealing'" class="overview-message">
+        Revelación en curso.
+        <a v-if="galaEdition" :href="`#/reveal/${galaEdition.id}`">Seguir la gala</a>
+        <span v-if="overview.publication.nextRevealAt"
+          >Próximo bloque:
+          {{
+            new Date(overview.publication.nextRevealAt).toLocaleString('es-ES', {
+              timeZone: 'Europe/Madrid',
+            })
+          }}.</span
         >
-          <label for="ranking-event">Evento</label>
-          <select
-            id="ranking-event"
-            :value="eventId"
-            :disabled="!events.length"
-            @change="selectClassification(($event.target as HTMLSelectElement).value)"
-          >
-            <option v-if="!events.length" value="">No hay eventos finalizados</option>
-            <option v-for="event in events" :key="event.id" :value="event.id">
-              {{ event.name }}
-            </option>
-          </select>
-        </div>
-        <p v-if="overview?.publication.state === 'hidden'" class="overview-message">
-          La clasificación general se publicará al cerrar la temporada. Se revelarán cinco puestos
-          cada 30 minutos, desde el último hasta los ganadores.
-        </p>
-        <p
-          v-if="classificationTab === 'general' && overview?.publication.state === 'admin'"
-          class="overview-message"
-        >
-          Vista de administración: clasificación completa, oculta para los participantes durante la
-          temporada.
-        </p>
-        <p v-if="overview?.publication.state === 'revealing'" class="overview-message">
-          Revelación en curso: cinco puestos cada 30 minutos, del último hasta los ganadores.
-          <span v-if="overview.publication.nextRevealAt"
-            >Próximo bloque:
-            {{
-              new Date(overview.publication.nextRevealAt).toLocaleString('es-ES', {
-                timeZone: 'Europe/Madrid',
-              })
-            }}.</span
-          >
-        </p>
-        <p v-if="switchError" class="overview-error" role="alert">{{ switchError }}</p>
-        <div
-          v-if="unlocked && (classificationTab === 'general' || eventId)"
-          class="ranking-results"
-          :aria-busy="switching"
-          :class="{ 'ranking-results--loading': switching }"
-        >
-          <span v-if="switching" class="ranking-loading" role="status"
-            >Cargando clasificación…</span
-          >
-          <Transition name="ranking-list" mode="out-in">
-            <div :key="`${selectedEdition}:${eventId}`">
-              <ol v-if="standings.length" class="overview-ranking">
-                <li v-for="entry in standings" :key="entry.id">
-                  <span class="overview-ranking-place">{{ entry.rank }}</span>
-                  <span class="ranking-person">
-                    <span class="ranking-avatar" aria-hidden="true">
-                      <img v-if="entry.avatar" :src="entry.avatar" alt="" loading="lazy" />
-                      <span v-else>{{ entry.name.trim().charAt(0).toUpperCase() }}</span>
-                    </span>
-                    <span class="ranking-person-name">{{ entry.name }}</span>
+      </p>
+      <p v-if="switchError" class="overview-error" role="alert">{{ switchError }}</p>
+      <div
+        v-if="unlocked && (classificationTab === 'general' || eventId)"
+        class="ranking-results"
+        :aria-busy="switching"
+        :class="{ 'ranking-results--loading': switching }"
+      >
+        <span v-if="switching" class="ranking-loading" role="status">Cargando clasificación…</span>
+        <Transition name="ranking-list" mode="out-in">
+          <div :key="`${selectedEdition}:${eventId}`">
+            <ol v-if="standings.length" class="overview-ranking">
+              <li v-for="entry in standings" :key="entry.id">
+                <span class="overview-ranking-place">{{ entry.rank }}</span>
+                <span class="ranking-person">
+                  <span class="ranking-avatar" aria-hidden="true">
+                    <img v-if="entry.avatar" :src="entry.avatar" alt="" loading="lazy" />
+                    <span v-else>{{ entry.name.trim().charAt(0).toUpperCase() }}</span>
                   </span>
-                  <strong>{{ entry.points }} <small>pts</small></strong>
-                </li>
-              </ol>
-              <p
-                v-else-if="
-                  eventId ||
-                  overview?.publication.state === 'published' ||
-                  overview?.publication.state === 'admin'
-                "
-                class="overview-message"
-              >
-                {{
-                  eventId
-                    ? 'No hay resultados para este evento.'
-                    : 'Todavía no hay clasificación. Se actualizará cuando se cierre el primer evento.'
-                }}
-              </p>
-            </div>
-          </Transition>
-        </div>
-      </section>
-    </template>
+                  <span class="ranking-person-name">{{ entry.name }}</span>
+                </span>
+                <strong>{{ entry.points }} <small>pts</small></strong>
+              </li>
+            </ol>
+            <p
+              v-else-if="
+                eventId ||
+                overview?.publication.state === 'published' ||
+                overview?.publication.state === 'admin'
+              "
+              class="overview-message"
+            >
+              {{
+                eventId
+                  ? 'No hay resultados para este evento.'
+                  : 'Todavía no hay clasificación. Se actualizará cuando se cierre el primer evento.'
+              }}
+            </p>
+          </div>
+        </Transition>
+      </div>
+    </section>
   </section>
 </template>
 

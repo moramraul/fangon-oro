@@ -3,8 +3,8 @@ import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Connection, Model, Types } from 'mongoose';
 import { Event, EventStatus } from '../../events/schemas/event.schema';
 import { User } from '../../users/schemas/user.schema';
-import { pointsPipeline } from '../../votes/points.pipeline';
-import { Score } from '../../votes/score';
+import { ballotAllocations, pointsPipeline } from '../../votes/points.pipeline';
+import { receivedVotes, Score } from '../../votes/score';
 import { Vote } from '../../votes/schemas/vote.schema';
 import { Ranking } from '../models/ranking.model';
 import {
@@ -256,6 +256,73 @@ export class RankingSnapshotsService {
         entries.reduce((sum, entry) => sum + entry.points, 0),
       ),
     );
+  }
+
+  async eventAwardCounts(editionId?: string) {
+    const contributions = await this.snapshots
+      .find({
+        key: { $ne: '__lock__' },
+        'event.editionId': editionId ?? { $exists: true },
+      })
+      .select(
+        [
+          'key',
+          'eventRanking.leaderIds',
+          'eventRanking.entries.id',
+          'eventRanking.entries.points',
+          'eventRanking.entries.fivePointVotes',
+          'eventRanking.entries.threePointVotes',
+        ].join(' '),
+      )
+      .lean()
+      .exec();
+    const wins = new Map<string, number>();
+    const voted = new Map<string, number>();
+    const fewest = new Map<string, number>();
+    for (const { eventRanking } of contributions) {
+      for (const id of new Set(eventRanking?.leaderIds ?? []))
+        wins.set(id, (wins.get(id) ?? 0) + 1);
+      const counts = new Map(
+        (eventRanking?.entries ?? []).map((entry) => [
+          entry.id,
+          receivedVotes(entry),
+        ]),
+      );
+      if (![...counts.values()].some((count) => count > 0)) continue;
+      const minimum = Math.min(...counts.values());
+      for (const [id, count] of counts) {
+        if (count > 0) voted.set(id, (voted.get(id) ?? 0) + 1);
+        if (count === minimum) fewest.set(id, (fewest.get(id) ?? 0) + 1);
+      }
+    }
+    const eventIds = contributions
+      .filter(({ key }) => Types.ObjectId.isValid(key))
+      .map(({ key }) => new Types.ObjectId(key));
+    const distinctVoters = new Map<string, number>();
+    if (eventIds.length) {
+      const counts = await this.votes
+        .aggregate<{ _id: Types.ObjectId; count: number }>([
+          { $match: { eventId: { $in: eventIds } } },
+          { $project: { voterId: 1, allocations: ballotAllocations } },
+          { $unwind: '$allocations' },
+          {
+            $match: {
+              voterId: { $type: 'objectId' },
+              'allocations.votedUserId': { $type: 'objectId' },
+            },
+          },
+          {
+            $group: {
+              _id: { recipient: '$allocations.votedUserId', voter: '$voterId' },
+            },
+          },
+          { $group: { _id: '$_id.recipient', count: { $sum: 1 } } },
+        ])
+        .exec();
+      for (const { _id, count } of counts)
+        distinctVoters.set(_id.toHexString(), count);
+    }
+    return { wins, voted, fewest, distinctVoters };
   }
 
   combine(entries: SnapshotEntry[]): SnapshotRanking {

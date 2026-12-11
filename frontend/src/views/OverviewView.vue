@@ -160,7 +160,7 @@ onUnmounted(() => {
           class="overview-panel"
         >
           <a class="overview-button overview-button--gold" :href="`#/reveal/${edition.id}`"
-            >Seguir la revelacion de {{ edition.name }}</a
+            >Clasificación final · {{ edition.name }}</a
           >
         </section>
         <section

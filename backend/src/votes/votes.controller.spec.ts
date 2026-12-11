@@ -4,6 +4,7 @@ import { Model, Types, Connection } from 'mongoose';
 import * as request from 'supertest';
 import { App } from 'supertest/types';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { EditionsService } from '../editions/editions.service';
 import { EventsService } from '../events/events.service';
 import { Event } from '../events/schemas/event.schema';
 import { RankingSnapshotsService } from '../rankings/snapshots/ranking-snapshots.service';
@@ -29,13 +30,19 @@ describe('Responses HTTP access', () => {
       {
         forEvent: jest.fn().mockResolvedValue(null),
       } as unknown as RankingSnapshotsService,
+      {} as EditionsService,
     );
     const module = await Test.createTestingModule({
       controllers: [VotesController],
       providers: [{ provide: VotesService, useValue: service }],
     })
       .overrideGuard(JwtAuthGuard)
-      .useValue({ canActivate: () => true })
+      .useValue({
+        canActivate: (context: import('@nestjs/common').ExecutionContext) => {
+          context.switchToHttp().getRequest().user = { role: 'USER' };
+          return true;
+        },
+      })
       .compile();
     app = module.createNestApplication();
     await app.init();

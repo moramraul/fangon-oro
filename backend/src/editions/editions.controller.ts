@@ -1,4 +1,11 @@
-import { Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Header,
+  Param,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
 import { CurrentUser } from '../auth/authenticated-user';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -18,6 +25,12 @@ export class EditionsController {
   close(@Param('id') id: string, @CurrentUser() user: UserDocument) {
     return this.editions.close(id, user._id);
   }
+  @Get(':id/gala')
+  @Header('Cache-Control', 'private, no-store')
+  gala(@Param('id') id: string) {
+    return this.editions.gala(id);
+  }
+
   @Get(':id/winners')
   winners(@Param('id') id: string, @CurrentUser() user: UserDocument) {
     return this.editions.winners(id, user.role);

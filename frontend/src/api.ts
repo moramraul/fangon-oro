@@ -1,4 +1,4 @@
-﻿export interface User {
+export interface User {
   id: string
   hasPassword: boolean
   hasGoogle: boolean
@@ -17,7 +17,30 @@ export interface EditionSummary {
   opensAt: string
   expectedEndsAt: string
   closedAt: string | null
+  resultsPublished?: boolean
 }
+export interface GalaEntry {
+  id: string
+  slot: number
+  position: number
+  name: string
+  points: number
+}
+
+export interface Gala {
+  edition: EditionSummary
+  status: 'HIDDEN' | 'REVEALING' | 'COMPLETE'
+  totalParticipants: number
+  totalBatches: number
+  currentBatch: number
+  revealedCount: number
+  nextRevealAt: string | null
+  resultsAvailableAt: string | null
+  nextPositions: number[]
+  serverNow: string
+  ranking: GalaEntry[]
+}
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -32,6 +55,23 @@ export const REQUEST_TIMEOUT_MS =
   Number.isInteger(configuredTimeout) && configuredTimeout >= 1000 && configuredTimeout <= 120000
     ? configuredTimeout
     : 15000
+export async function withRequestTimeout<T>(
+  run: (signal: AbortSignal) => Promise<T>,
+  parent?: AbortSignal,
+): Promise<T> {
+  const controller = new AbortController()
+  const abort = () => controller.abort()
+  if (parent?.aborted) abort()
+  else parent?.addEventListener('abort', abort, { once: true })
+  const timer = setTimeout(abort, REQUEST_TIMEOUT_MS)
+  try {
+    return await run(controller.signal)
+  } finally {
+    clearTimeout(timer)
+    parent?.removeEventListener('abort', abort)
+  }
+}
+
 export async function request<T>(
   path: string,
   options: RequestInit = {},
@@ -39,15 +79,19 @@ export async function request<T>(
 ): Promise<T> {
   let response: Response
   try {
-    response = await fetch(`${baseUrl}${path}`, {
-      ...options,
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        ...options.headers,
-      },
-      signal: options.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    })
+    const fetchResponse = (signal: AbortSignal) =>
+      fetch(`${baseUrl}${path}`, {
+        ...options,
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...options.headers,
+        },
+        signal,
+      })
+    response = options.signal
+      ? await fetchResponse(options.signal)
+      : await withRequestTimeout(fetchResponse)
   } catch {
     throw new Error(
       'No podemos conectar con el servidor. Comprueba tu conexión e inténtalo de nuevo.',
