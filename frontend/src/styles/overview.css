@@ -24,6 +24,50 @@
   padding: 0 16px 24px;
   position: relative;
 }
+.overview-gala-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 24px;
+  padding: 20px 8px;
+  border-bottom: 1px solid #d9b66566;
+  background: linear-gradient(90deg, #d9b66514, transparent 85%);
+  color: #f3d68d;
+  text-decoration: none;
+}
+.overview-gala-copy {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.overview-gala-edition {
+  color: #c9b481;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.overview-gala-title {
+  font-family: 'Playfair Display', Georgia, serif;
+  font-size: clamp(24px, 7vw, 36px);
+  line-height: 1.15;
+}
+.overview-gala-arrow {
+  flex-shrink: 0;
+  font-size: 27px;
+  line-height: 1;
+}
+.overview-gala-link:hover .overview-gala-title,
+.overview-gala-link:focus-visible .overview-gala-title {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+.overview-gala-link:focus-visible {
+  outline: 2px solid #f3d68d;
+  outline-offset: 3px;
+}
 .overview-panel {
   margin-bottom: 16px;
   padding: 17px 14px;

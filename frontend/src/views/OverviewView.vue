@@ -154,15 +154,20 @@ onUnmounted(() => {
         <button class="overview-button" type="button" @click="load()">Volver a intentar</button>
       </div>
       <template v-if="data && !loading">
-        <section
+        <a
           v-for="edition in data.editions.filter((item) => item.status === 'closed')"
           :key="edition.id"
-          class="overview-panel"
+          class="overview-gala-link"
+          :href="`#/reveal/${edition.id}`"
         >
-          <a class="overview-button overview-button--gold" :href="`#/reveal/${edition.id}`"
-            >Clasificación final · {{ edition.name }}</a
-          >
-        </section>
+          <span class="overview-gala-copy">
+            <span class="overview-gala-edition">{{ edition.name }}</span>
+            <span class="overview-gala-title">{{
+              edition.resultsPublished === false ? 'Seguir la gala' : 'Clasificación final'
+            }}</span>
+          </span>
+          <span class="overview-gala-arrow" aria-hidden="true">→</span>
+        </a>
         <section
           v-if="data.publication.state === 'published'"
           class="overview-panel"

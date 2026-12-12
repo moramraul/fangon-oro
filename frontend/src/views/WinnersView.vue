@@ -114,7 +114,7 @@ onUnmounted(() => revision++)
       >
         <div class="award-artwork">
           <img
-            :src="`${assetBase}images/awards/${banner.key}.png`"
+            :src="`${assetBase}images/awards/${banner.key}.png?v=winners-2026`"
             alt=""
             :loading="banner.key === 'gold' ? 'eager' : 'lazy'"
             width="2048"
