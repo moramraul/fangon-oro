@@ -17,11 +17,13 @@ describe('ranking publication', () => {
     },
   } as Edition;
 
-  it('keeps open editions and global totals hidden', () => {
+  it('publishes the active edition while keeping global totals private', () => {
     expect(publication(null, start).state).toBe('hidden');
-    expect(
-      publication({ ...edition, status: 'open' }, start).positions,
-    ).toEqual([]);
+    expect(publication({ ...edition, status: 'open' }, start)).toEqual({
+      state: 'published',
+      positions: [],
+      nextRevealAt: null,
+    });
   });
 
   it('reveals five positions immediately and five more at thirty minutes', () => {

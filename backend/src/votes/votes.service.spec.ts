@@ -411,8 +411,10 @@ describe('VotesService', () => {
 
   it('allows nonparticipants and returns only recipient name, points and text in content order', async () => {
     const detail = await details.getDetail();
+    editions.find.mockResolvedValue({ status: 'open' });
     details.getResponsesDetail.mockResolvedValue({
       ...detail,
+      editionId: new Types.ObjectId().toHexString(),
       status: EventStatus.CLOSED,
     });
     details.getDetail.mockRejectedValue(new NotFoundException());

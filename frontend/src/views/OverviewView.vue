@@ -139,13 +139,13 @@ onUnmounted(() => {
     <header class="overview-hero">
       <img
         class="overview-art"
-        src="/images/fangon-home-2026.png"
-        alt="Ganador anónimo levantando el trofeo del Fangón de Oro 2026"
-        width="1024"
-        height="1411"
+        src="/images/fangon-home-2027.png"
+        alt="Ganador anónimo levantando el trofeo del Fangón de Oro 2027"
+        width="1068"
+        height="1472"
         fetchpriority="high"
       />
-      <h1 class="overview-hero-title">Fangón de Oro 2026: ¿Quién será el ganador?</h1>
+      <h1 class="overview-hero-title">Fangón de Oro 2027: ¿Quién será el ganador?</h1>
     </header>
     <div class="overview-content">
       <p v-if="loading" class="overview-message" role="status">Cargando la edición…</p>

@@ -7,6 +7,8 @@ const LEGACY_BATCH_SIZE = 5;
 
 export function publication(edition: Edition | null, now = Date.now()) {
   if (!edition) return { state: 'hidden', positions: [], nextRevealAt: null };
+  if (edition.status === 'open')
+    return { state: 'published', positions: [], nextRevealAt: null };
   const { state, positions, nextRevealAt, resultsAvailableAt } =
     galaPublication(edition, now);
   if (

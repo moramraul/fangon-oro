@@ -16,7 +16,7 @@ interface Stats {
     id: string
     title: string
     description: string
-    unit?: 'events' | 'people'
+    unit?: 'events' | 'people' | 'points-per-event'
     ranking: { id: string; name: string; avatar: string | null; position: number; value: number }[]
   }[]
 }
@@ -70,7 +70,9 @@ function initials(name: string) {
     .join('')
     .toUpperCase()
 }
-function formatValue(value: number, unit?: 'events' | 'people') {
+function formatValue(value: number, unit?: 'events' | 'people' | 'points-per-event') {
+  if (unit === 'points-per-event')
+    return `${value.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} pts/evento`
   if (unit === 'events') return `${value} ${value === 1 ? 'evento' : 'eventos'}`
   if (unit === 'people') return `${value} ${value === 1 ? 'persona' : 'personas'}`
   return `${value} ${value === 1 ? 'voto' : 'votos'}`

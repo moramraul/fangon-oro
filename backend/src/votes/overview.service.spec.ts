@@ -93,13 +93,15 @@ describe('OverviewService with explicit editions', () => {
     );
   });
 
-  it('hides the active general ranking from participants while preserving events', async () => {
+  it('shows participants the active general ranking and events', async () => {
     const result = await service.overview({
       _id: userId,
       role: 'USER',
     } as UserDocument);
-    expect(result.standings).toEqual([]);
-    expect(result.publication.state).toBe('hidden');
+    expect(result.standings).toMatchObject([
+      { id: entry.id, points: entry.points },
+    ]);
+    expect(result.publication.state).toBe('published');
     expect(result.events).toHaveLength(1);
   });
 
@@ -132,23 +134,22 @@ describe('OverviewService with explicit editions', () => {
       (await service.overview(user, editionId.toHexString())).standings,
     ).toHaveLength(12);
   });
-  it('blocks event results until the winner is revealed', async () => {
+  it('shows closed event results during the season and after the gala', async () => {
     events.findById.mockReturnValue({
       exec: jest.fn().mockResolvedValue(event),
     });
     editions.find.mockResolvedValue(edition);
-    await expect(
-      service.results(eventId.toHexString(), 'USER'),
-    ).rejects.toMatchObject({ status: 409 });
-    expect(snapshots.forEvent).not.toHaveBeenCalled();
+    snapshots.forEvent.mockResolvedValue({
+      eventRanking: { entries: [entry] },
+    });
+    expect(
+      (await service.results(eventId.toHexString(), 'USER')).standings,
+    ).toHaveLength(1);
     editions.find.mockResolvedValue({
       ...edition,
       status: 'closed',
       closedAt: new Date(Date.now() - 3600000),
       finalRanking: { entries: [entry] },
-    });
-    snapshots.forEvent.mockResolvedValue({
-      eventRanking: { entries: [entry] },
     });
     expect(
       (await service.results(eventId.toHexString(), 'USER')).standings,

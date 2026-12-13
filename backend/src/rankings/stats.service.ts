@@ -119,6 +119,14 @@ export class StatsService {
         minimum: false,
         unit: 'events',
       },
+      {
+        id: 'points-per-event',
+        title: 'Mejor media de puntos por evento',
+        description: 'Puntos recibidos por evento jugado, incluidos los de cero puntos',
+        field: 'pointsPerEvent',
+        minimum: false,
+        unit: 'points-per-event',
+      },
     ] as const;
     return {
       scope,
@@ -137,12 +145,16 @@ export class StatsService {
         : definitions.map((definition) => {
             const { id, title, description, field, minimum } = definition;
             const sharesTies = 'unit' in definition;
-            const counts = people.map((person) => person[field]);
-            const votes = minimum ? Math.min(...counts) : Math.max(...counts);
+            const average = field === 'pointsPerEvent';
+            const eligible = average
+              ? people.filter((person) => person.eventsParticipated > 0)
+              : people;
+            const counts = eligible.map((person) => person[field]);
+            const votes = minimum ? Math.min(...counts) : Math.max(0, ...counts);
             const winners =
-              !minimum && votes === 0
+              !minimum && !average && votes === 0
                 ? []
-                : people.filter((person) => person[field] === votes);
+                : eligible.filter((person) => person[field] === votes);
             const participation = Math.max(
               0,
               ...winners.map((person) => person.eventsParticipated),
@@ -153,8 +165,8 @@ export class StatsService {
             ) =>
               (minimum ? a[field] - b[field] : b[field] - a[field]) ||
               (sharesTies ? 0 : b.eventsParticipated - a.eventsParticipated);
-            const leaders = people
-              .filter((person) => minimum || person[field] > 0)
+            const leaders = eligible
+              .filter((person) => minimum || average || person[field] > 0)
               .sort(compare)
               .slice(0, 5);
             let position = 1;
@@ -200,6 +212,9 @@ export class StatsService {
         name: entry.name,
         avatar: entry.avatar ?? null,
         eventsParticipated: entry.eventsParticipated ?? 0,
+        pointsPerEvent: entry.eventsParticipated
+          ? entry.points / entry.eventsParticipated
+          : 0,
         wins: wins.get(entry.id) ?? 0,
         voted: voted.get(entry.id) ?? 0,
         fewest: fewest.get(entry.id) ?? 0,

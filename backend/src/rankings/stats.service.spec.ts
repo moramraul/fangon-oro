@@ -62,7 +62,7 @@ describe('StatsService with explicit editions', () => {
       editions as unknown as EditionsService,
     );
   });
-  it('hides cumulative statistics from participants during the season', async () => {
+  it('shows cumulative statistics to participants during the season', async () => {
     editions.current.mockResolvedValue({
       _id: currentId,
       name: 'Current',
@@ -71,8 +71,28 @@ describe('StatsService with explicit editions', () => {
     snapshots.latest.mockResolvedValue({
       editions: { [currentId.toHexString()]: [person('a', 5, 1)] },
     });
-    expect((await service.get()).awards).toEqual([]);
-    expect(snapshots.eventAwardCounts).not.toHaveBeenCalled();
+    expect((await service.get()).awards).toHaveLength(10);
+    expect(snapshots.eventAwardCounts).toHaveBeenCalled();
+  });
+  it('shares tied averages, includes zero scores and skips missing participation', async () => {
+    snapshots.latest.mockResolvedValue({
+      editions: {
+        [currentId.toHexString()]: [
+          { ...person('a', 5), eventsParticipated: 2 },
+          { ...person('b', 10), eventsParticipated: 4 },
+          { ...person('c', 0), eventsParticipated: 1 },
+          person('d', 0),
+        ],
+      },
+    });
+    const average = (await service.get()).awards.find(
+      (award) => award.id === 'points-per-event',
+    );
+    expect(average?.ranking).toMatchObject([
+      { position: 1, value: 2.5 },
+      { position: 1, value: 2.5 },
+      { id: 'c', position: 3, value: 0 },
+    ]);
   });
   it('has no awards for a newly opened edition despite previous snapshots', async () => {
     editions.current.mockResolvedValue({
@@ -152,6 +172,7 @@ describe('StatsService with explicit editions', () => {
       { unit: 'events', count: 3, ids: ['b'] },
       { unit: 'people', count: 2, ids: ['a', 'b'] },
       { unit: 'events', count: 4, ids: ['b'] },
+      { unit: 'points-per-event', count: 2.5, ids: ['a'] },
     ]);
   });
   it('ranks up to five per card, preserving tied places and ascending anti-fangon values', async () => {
@@ -238,8 +259,8 @@ describe('StatsService with explicit editions', () => {
       ]);
       const published = await service.get(previousId.toHexString());
       expect(published.locked).toBe(false);
-      expect(published.awards).toHaveLength(9);
-      expect((await service.get('global', 'ADMIN')).awards).toHaveLength(9);
+      expect(published.awards).toHaveLength(10);
+      expect((await service.get('global', 'ADMIN')).awards).toHaveLength(10);
     } finally {
       now.mockRestore();
     }

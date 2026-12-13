@@ -346,7 +346,7 @@ onUnmounted(() => {
         </select>
       </div>
       <p v-if="overview?.publication.state === 'hidden'" class="overview-message">
-        La clasificación de la edición abierta se publicará en la gala de cierre.
+        No hay una clasificación disponible para esta selección.
         <a v-if="galaEdition" :href="`#/reveal/${galaEdition.id}`">
           Ver clasificación final de {{ galaEdition.name }}
         </a>
@@ -355,8 +355,7 @@ onUnmounted(() => {
         v-if="classificationTab === 'general' && overview?.publication.state === 'admin'"
         class="overview-message"
       >
-        Vista de administración: clasificación completa, oculta para los participantes durante la
-        temporada.
+        Vista de administración. Clasificación completa.
       </p>
       <p v-if="overview?.publication.state === 'revealing'" class="overview-message">
         Revelación en curso.
