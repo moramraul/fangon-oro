@@ -174,6 +174,25 @@ describe('OverviewService with explicit editions', () => {
         .standings,
     ).toEqual([]);
   });
+  it('returns all-time totals instead of a single edition for participants', async () => {
+    snapshots.latest.mockResolvedValue({
+      generalRanking: { entries: [{ ...entry, points: 13 }] },
+      editions: {
+        [oldId.toHexString()]: [{ ...entry, points: 8 }],
+        [editionId.toHexString()]: [entry],
+      },
+    });
+    const result = await service.overview(
+      { _id: userId, role: 'USER' } as UserDocument,
+      'global',
+    );
+    expect(result).toMatchObject({
+      scope: 'global',
+      edition: null,
+      publication: { state: 'published' },
+      standings: [{ id: entry.id, points: 13, rank: 1 }],
+    });
+  });
   it('reads previous final rankings and historical totals', async () => {
     editions.find.mockResolvedValue({
       ...edition,

@@ -48,7 +48,6 @@ const activeEdition = computed(() =>
 const closedEditions = computed(
   () => overview.value?.editions.filter((edition) => edition.status === 'closed') ?? [],
 )
-const historicalEdition = computed(() => (isAdmin.value ? 'global' : closedEditions.value[0]?.id))
 const galaEdition = computed(() =>
   overview.value?.edition?.status === 'closed' ? overview.value.edition : closedEditions.value[0],
 )
@@ -271,8 +270,7 @@ onUnmounted(() => {
         :class="{ 'overview-button--gold': selectedEdition === 'global' }"
         :aria-pressed="selectedEdition === 'global'"
         type="button"
-        :disabled="!historicalEdition"
-        @click="historicalEdition && selectEdition(historicalEdition)"
+        @click="selectEdition('global')"
       >
         Histórica
       </button>
@@ -291,7 +289,6 @@ onUnmounted(() => {
       </p>
       <nav v-if="historical" class="ranking-selector" aria-label="Elegir edición histórica">
         <button
-          v-if="isAdmin"
           type="button"
           :aria-pressed="selectedEdition === 'global'"
           @click="selectHistoricalEdition('global')"

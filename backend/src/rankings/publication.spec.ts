@@ -17,7 +17,7 @@ describe('ranking publication', () => {
     },
   } as Edition;
 
-  it('publishes the active edition while keeping global totals private', () => {
+  it('publishes the active edition and hides missing editions', () => {
     expect(publication(null, start).state).toBe('hidden');
     expect(publication({ ...edition, status: 'open' }, start)).toEqual({
       state: 'published',

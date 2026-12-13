@@ -63,7 +63,10 @@ export class OverviewService {
         : edition?.status === 'closed'
           ? (edition.finalRanking?.entries ?? [])
           : (snapshot?.editions?.[editionId!] ?? []);
-    const release = publication(edition);
+    const release =
+      scope === 'global'
+        ? { state: 'published', nextRevealAt: null }
+        : publication(edition);
     const admin = user.role === 'ADMIN';
     const revealedIds = new Set(
       reveal && edition
