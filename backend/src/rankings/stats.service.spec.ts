@@ -74,13 +74,13 @@ describe('StatsService with explicit editions', () => {
     expect((await service.get()).awards).toHaveLength(10);
     expect(snapshots.eventAwardCounts).toHaveBeenCalled();
   });
-  it('shares tied averages, includes zero scores and skips missing participation', async () => {
+  it('requires three events for averages and includes zero scores', async () => {
     snapshots.latest.mockResolvedValue({
       editions: {
         [currentId.toHexString()]: [
-          { ...person('a', 5), eventsParticipated: 2 },
+          { ...person('a', 30), eventsParticipated: 2 },
           { ...person('b', 10), eventsParticipated: 4 },
-          { ...person('c', 0), eventsParticipated: 1 },
+          { ...person('c', 0), eventsParticipated: 3 },
           person('d', 0),
         ],
       },
@@ -89,9 +89,8 @@ describe('StatsService with explicit editions', () => {
       (award) => award.id === 'points-per-event',
     );
     expect(average?.ranking).toMatchObject([
-      { position: 1, value: 2.5 },
-      { position: 1, value: 2.5 },
-      { id: 'c', position: 3, value: 0 },
+      { id: 'b', position: 1, value: 2.5 },
+      { id: 'c', position: 2, value: 0 },
     ]);
   });
   it('has no awards for a newly opened edition despite previous snapshots', async () => {
@@ -172,7 +171,7 @@ describe('StatsService with explicit editions', () => {
       { unit: 'events', count: 3, ids: ['b'] },
       { unit: 'people', count: 2, ids: ['a', 'b'] },
       { unit: 'events', count: 4, ids: ['b'] },
-      { unit: 'points-per-event', count: 2.5, ids: ['a'] },
+      { unit: 'points-per-event', count: 2, ids: ['b'] },
     ]);
   });
   it('ranks up to five per card, preserving tied places and ascending anti-fangon values', async () => {
@@ -290,7 +289,7 @@ describe('StatsService with explicit editions', () => {
     expect(stats.awards[1].people).toEqual([]);
     expect(stats.awards[3].people.map((entry) => entry.id)).toEqual(['c', 'd']);
   });
-  it('awards tied statistics to the person with more events in that edition', async () => {
+  it('prioritizes a participant without another win before event counts', async () => {
     const entries = [
       { ...person('a', 5, 1), eventsParticipated: 1 },
       { ...person('b', 5, 1), eventsParticipated: 3 },
@@ -303,7 +302,11 @@ describe('StatsService with explicit editions', () => {
       entries,
       currentId.toHexString(),
     );
-    expect(stats.awards[0].people.map(({ id }) => id)).toEqual(['b']);
+    expect(stats.awards[0].people.map(({ id }) => id)).toEqual(['a']);
+    expect(stats.awards[0].ranking).toMatchObject([
+      { id: 'a', position: 1 },
+      { id: 'b', position: 2 },
+    ]);
     expect(stats.awards[3].people.map(({ id }) => id)).toEqual(['b']);
   });
   it('counts received votes rather than points for the anti title, including legacy ones', async () => {

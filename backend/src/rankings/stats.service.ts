@@ -50,6 +50,7 @@ export class StatsService {
       visible && entries.length
         ? await this.people(entries, editionId ?? undefined)
         : [];
+    const minimumEvents = 3;
     const definitions = [
       {
         id: 'mister-five',
@@ -121,13 +122,34 @@ export class StatsService {
       },
       {
         id: 'points-per-event',
-        title: 'Mejor media de puntos por evento',
-        description: 'Puntos recibidos por evento jugado, incluidos los de cero puntos',
+        title: `Mejor media de puntos por evento (mínimo ${minimumEvents} eventos)`,
+        description:
+          'Puntos recibidos por evento jugado, incluidos los de cero puntos',
         field: 'pointsPerEvent',
         minimum: false,
         unit: 'points-per-event',
       },
     ] as const;
+    const categories = definitions.map((definition) => {
+      const { field, minimum } = definition;
+      const average = field === 'pointsPerEvent';
+      const eligible = people.filter((person) =>
+        average
+          ? person.eventsParticipated >= minimumEvents
+          : minimum || person[field] > 0,
+      );
+      const counts = eligible.map((person) => person[field]);
+      const votes =
+        minimum && counts.length ? Math.min(...counts) : Math.max(0, ...counts);
+      const leaders = eligible.filter((person) => person[field] === votes);
+      return { definition, eligible, votes, leaders };
+    });
+    // Reserve outright wins first, then resolve tied categories in display order.
+    const won = new Set(
+      categories.flatMap(({ leaders }) =>
+        leaders.length === 1 ? [leaders[0].id] : [],
+      ),
+    );
     return {
       scope,
       editionId,
@@ -142,40 +164,28 @@ export class StatsService {
             : null,
       awards: !people.length
         ? []
-        : definitions.map((definition) => {
+        : categories.map(({ definition, eligible, votes, leaders }) => {
             const { id, title, description, field, minimum } = definition;
             const sharesTies = 'unit' in definition;
-            const average = field === 'pointsPerEvent';
-            const eligible = average
-              ? people.filter((person) => person.eventsParticipated > 0)
-              : people;
-            const counts = eligible.map((person) => person[field]);
-            const votes = minimum ? Math.min(...counts) : Math.max(0, ...counts);
-            const winners =
-              !minimum && !average && votes === 0
-                ? []
-                : eligible.filter((person) => person[field] === votes);
-            const participation = Math.max(
-              0,
-              ...winners.map((person) => person.eventsParticipated),
-            );
             const compare = (
               a: (typeof people)[number],
               b: (typeof people)[number],
             ) =>
               (minimum ? a[field] - b[field] : b[field] - a[field]) ||
+              Number(won.has(a.id)) - Number(won.has(b.id)) ||
               (sharesTies ? 0 : b.eventsParticipated - a.eventsParticipated);
-            const leaders = eligible
-              .filter((person) => minimum || average || person[field] > 0)
-              .sort(compare)
-              .slice(0, 5);
+            const top = eligible.sort(compare).slice(0, 5);
             let position = 1;
-            const ranking = leaders.map((person, index) => {
-              if (index && compare(leaders[index - 1], person) !== 0)
+            const ranking = top.map((person, index) => {
+              if (index && compare(top[index - 1], person) !== 0)
                 position = index + 1;
               const { id, name, avatar } = person;
               return { id, name, avatar, position, value: person[field] };
             });
+            const winners = leaders.filter(
+              (person) => compare(top[0], person) === 0,
+            );
+            for (const winner of winners) won.add(winner.id);
             return {
               id,
               title,
@@ -183,16 +193,11 @@ export class StatsService {
               ranking,
               votes,
               ...(sharesTies ? { unit: definition.unit } : {}),
-              people: winners
-                .filter(
-                  (person) =>
-                    sharesTies || person.eventsParticipated === participation,
-                )
-                .map(({ id, name, avatar }) => ({
-                  id,
-                  name,
-                  avatar,
-                })),
+              people: winners.map(({ id, name, avatar }) => ({
+                id,
+                name,
+                avatar,
+              })),
             };
           }),
     };
