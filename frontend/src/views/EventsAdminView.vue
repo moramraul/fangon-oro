@@ -4,6 +4,7 @@ import { ApiError, request, type EditionSummary } from '../api'
 import { useAuthStore } from '../stores/auth'
 import EventCover from '../components/events/EventCover.vue'
 interface ListedEvent {
+  canEdit: boolean
   id: string
   editionId: string | null
   name: string
@@ -200,10 +201,13 @@ onUnmounted(() => clearInterval(timer))
               >Los eventos oficiales solo se pueden borrar antes de empezar.</small
             >
           </div>
+          <small v-if="event.status === 'open' && !event.canEdit"
+            >Ya hay votos. La edición está bloqueada.</small
+          >
           <div class="actions">
             <button
               type="button"
-              :disabled="busy"
+              :disabled="busy || !event.canEdit"
               :aria-label="`Editar ${event.name}`"
               @click="editEvent(event.id)"
             >

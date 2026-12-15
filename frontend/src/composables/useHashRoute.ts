@@ -26,7 +26,8 @@ export function readRoute(hash = location.hash): Route {
   if (hash.startsWith('#/reset-password?')) return 'reset-password'
   if (hash === '#/overview' || hash === '#/') return 'overview'
   if (hash === '#/responses' || /^#\/responses\/events\/[^/]+$/.test(hash)) return 'responses'
-  if (hash === '#/stats') return 'stats'
+  if (/^#\/stats(?:\/rankings|\/users\/[a-f\d]{24})?(\?edition=(global|[a-f\d]{24}))?$/i.test(hash))
+    return 'stats'
   if (/^#\/events\/[^/]+\/vote$/.test(hash)) return 'vote'
   if (/^#\/rankings\/editions\/[^/]+$/.test(hash)) return 'rankings'
   if (hash === '#/rankings' || /^#\/rankings\/events\/[^/]+$/.test(hash)) return 'rankings'

@@ -4,11 +4,74 @@
 .stats-heading {
   margin: 28px 0 24px;
 }
-.stats-navigation {
+.stats-menu {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 24px;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.stats-switch,
+.stats-person {
+  display: flex;
+  flex: 1 1 280px;
+  min-width: 0;
+  padding: 4px;
+  border: 1px solid #55452b;
+  border-radius: 999px;
+  background: #28221b;
+}
+.stats-switch > *,
+.stats-person {
+  font: inherit;
+  font-weight: 700;
+  font-size: 14px;
+  color: #fff3db;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  min-height: 42px;
+  padding: 0 10px;
+}
+.stats-switch > * {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  border-radius: 999px;
+}
+.stats-switch :is([aria-current], [aria-pressed='true'], .active) {
+  background: linear-gradient(155deg, #ffe6a2, #d89a39);
+  color: #241506;
+  box-shadow: 0 2px 6px #0005;
+}
+.stats-menu option {
+  color: #fff3db;
+  background: #28221b;
+}
+.stats-person {
+  flex: 1 1 190px;
+  display: block;
+  min-height: 52px;
+  color: #ffda80;
+  padding-inline: 18px;
+}
+.stats > .player {
+  margin-inline: -16px;
+}
+@media (max-width: 600px) {
+  .stats-menu {
+    gap: 8px;
+  }
+  .stats-switch,
+  .stats-person {
+    flex-basis: 100%;
+  }
+  .stats-switch > * {
+    font-size: 13px;
+    padding: 0 4px;
+  }
 }
 .stats-heading h1 {
   color: #f3d68d;

@@ -93,7 +93,7 @@ onMounted(() => void auth.restore())
     <ProfileView v-else-if="auth.user" :user="auth.user" />
     <RegisterView v-else-if="route === 'register'" />
     <LoginView v-else />
-    <AppFooter />
+    <AppFooter :show-quotes="route === 'overview' && !!auth.user" />
     <PasswordPrompt
       v-if="
         !auth.restoring &&

@@ -197,7 +197,7 @@ export class RankingSnapshotsService {
         contributions
           .filter((snapshot) => snapshot.event!.editionId === id)
           .flatMap((snapshot) => snapshot.eventRanking!.entries),
-      ).entries as SnapshotEntry[];
+      ).entries;
     }
     await this.snapshots.create(
       [
@@ -256,6 +256,55 @@ export class RankingSnapshotsService {
         entries.reduce((sum, entry) => sum + entry.points, 0),
       ),
     );
+  }
+
+  async playerNames(ids: string[]) {
+    const users = await this.users
+      .find({ _id: { $in: ids } })
+      .select('_id name')
+      .lean()
+      .exec();
+    return users
+      .map((u) => ({ id: u._id.toHexString(), name: u.name }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'es'));
+  }
+
+  async playerEvents(editionIds: string[]) {
+    return this.snapshots
+      .find({ 'event.editionId': { $in: editionIds } })
+      .select('event eventRanking')
+      .sort({ 'event.startDate': 1, key: 1 })
+      .lean()
+      .exec();
+  }
+
+  async playerComments(id: string, eventIds: string[]) {
+    if (!eventIds.length) return [];
+    return this.votes
+      .aggregate<{ eventId: string; points: number; justification: string }>([
+        {
+          $match: {
+            eventId: { $in: eventIds.map((key) => new Types.ObjectId(key)) },
+          },
+        },
+        { $unwind: '$allocations' },
+        {
+          $match: {
+            'allocations.votedUserId': new Types.ObjectId(id),
+            'allocations.justification': { $type: 'string', $regex: /\S/ },
+          },
+        },
+        {
+          $project: {
+            _id: 0,
+            eventId: { $toString: '$eventId' },
+            points: '$allocations.points',
+            justification: { $trim: { input: '$allocations.justification' } },
+          },
+        },
+        { $sort: { justification: 1 } },
+      ])
+      .exec();
   }
 
   async eventAwardCounts(editionId?: string) {

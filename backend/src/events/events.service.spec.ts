@@ -264,7 +264,49 @@ describe('EventsService permissions and state rules', () => {
     expect(model.findOneAndUpdate).not.toHaveBeenCalled();
   });
 
-  it('requires a future start atomically when editing participants', async () => {
+  it('edits dates and participants together after the start before anyone votes', async () => {
+    const started = { ...event, startDate: new Date('2020-01-01') };
+    model.findById.mockReturnValue({
+      exec: jest.fn().mockResolvedValue(started),
+    });
+    model.findOneAndUpdate.mockReturnValue({
+      exec: jest.fn().mockResolvedValue(started),
+    });
+    const startDate = '2021-01-01T00:00:00Z';
+    await service.update(eventId.toHexString(), {
+      name: 'Nuevo',
+      startDate,
+      participantIds: [userId.toHexString()],
+    });
+    expect(model.findOneAndUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        $or: [{ votingRevision: 0 }, { votingRevision: { $exists: false } }],
+      }),
+      {
+        $set: {
+          name: 'Nuevo',
+          startDate: new Date(startDate),
+          participants: [userId],
+        },
+      },
+      expect.anything(),
+    );
+  });
+
+  it('blocks both edit endpoints after a vote, including legacy ballots', async () => {
+    votes.distinct.mockReturnValue({
+      exec: jest.fn().mockResolvedValue([eventId]),
+    });
+    await expect(
+      service.update(eventId.toHexString(), { name: 'Nuevo' }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    await expect(
+      service.setParticipants(eventId.toHexString(), []),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(model.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('checks for a concurrent first vote atomically when editing participants', async () => {
     users.findSummariesByIds.mockResolvedValue([]);
     model.findOneAndUpdate.mockReturnValue({
       exec: jest.fn().mockResolvedValue(null),
@@ -276,7 +318,9 @@ describe('EventsService permissions and state rules', () => {
       {
         _id: eventId.toHexString(),
         status: EventStatus.OPEN,
-        startDate: { $gt: expect.any(Date) as Date },
+        startDate: event.startDate,
+        endDate: event.endDate,
+        $or: [{ votingRevision: 0 }, { votingRevision: { $exists: false } }],
         participants: [userId],
       },
       expect.anything(),

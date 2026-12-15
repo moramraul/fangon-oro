@@ -3,22 +3,101 @@
 }
 .overview-hero {
   position: relative;
+  isolation: isolate;
   overflow: hidden;
+  height: clamp(144px, min(53vw, 28svh), 245px);
+  display: flex;
+  align-items: center;
+  padding-left: 5%;
+  background: radial-gradient(ellipse at 38% 40%, #422507, #120e09 75%);
 }
 .overview-art {
-  display: block;
-  width: 100%;
-  height: auto;
+  position: absolute;
+  right: -6%;
+  top: 0;
+  height: 169%;
+  width: auto;
+  z-index: -1;
+  mask-image: linear-gradient(to right, transparent, #000 35%);
+}
+.overview-hero::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(0deg, #0d0c09, transparent 24%),
+    linear-gradient(90deg, #150f07 0%, #1d1107bf 34%, transparent 66%);
+  z-index: -1;
 }
 .overview-hero-title {
-  position: absolute;
-  width: 1px;
-  height: 1px;
+  margin: 0;
+  color: #fff2cd;
+  font:
+    600 clamp(25px, min(7.7vw, 4.5svh), 38px)/1.06 'Playfair Display',
+    Georgia,
+    serif;
+  letter-spacing: -0.03em;
+  text-shadow: 0 2px 12px #100900;
+}
+.overview-hero-title span {
+  display: block;
+  color: #ebc06c;
+  text-transform: uppercase;
+  font:
+    700 clamp(9px, 2.6vw, 12px)/1.5 system-ui,
+    sans-serif;
+  letter-spacing: 0.13em;
+  margin-bottom: 10px;
+}
+.home-switch {
+  margin: 8px 0 16px;
+}
+.home-top {
+  list-style: none;
   padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
+  margin: 6px 0;
+}
+.home-top li {
+  display: grid;
+  grid-template-columns: 28px 36px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  font-size: 14px;
+  border-bottom: 1px solid #d9b66520;
+  font-variant-numeric: tabular-nums;
+}
+.home-top strong {
+  overflow-wrap: anywhere;
+}
+.home-top b,
+.home-top [data-rank='1'] {
+  color: #ffd779;
+}
+.home-top [data-rank='2'] > span:first-child {
+  color: #d4d8e2;
+}
+.home-top [data-rank='3'] > span:first-child {
+  color: #e4a778;
+}
+.home-top img,
+.home-initial {
+  display: grid;
+  place-items: center;
+  background: #43351f;
+  border: 1px solid #a68a4e;
+  width: 36px;
+  height: 36px;
+  object-fit: cover;
+  border-radius: 50%;
+}
+.home-full {
+  display: block;
+  padding: 14px 0 22px;
+  text-align: center;
+  color: var(--gold);
+  text-underline-offset: 4px;
+  font-size: 14px;
 }
 .overview-content {
   padding: 0 16px 24px;
@@ -108,89 +187,6 @@
   font-size: 10px;
   margin: 12px 0 0;
   letter-spacing: 1px;
-}
-.overview-podium {
-  display: flex;
-  justify-content: center;
-  align-items: flex-end;
-  gap: 12px;
-  padding: 26px 0 6px;
-}
-.overview-medalist {
-  min-width: 0;
-  flex: 1;
-  text-align: center;
-}
-.overview-medal {
-  position: relative;
-  width: 76px;
-  height: 76px;
-  margin: 0 auto 18px;
-  border: 3px solid #babdc1;
-  border-radius: 50%;
-  background: radial-gradient(circle at 30% 20%, #777c82, #1b1c1e);
-  box-shadow:
-    0 0 0 5px #babdc114,
-    0 0 25px #000;
-  display: grid;
-  place-items: center;
-}
-.overview-medalist--1 .overview-medal {
-  width: 96px;
-  height: 96px;
-  border-color: #f5d479;
-  background: radial-gradient(circle at 30% 20%, #b88b35, #31250e);
-  box-shadow:
-    0 0 0 5px #d9b66522,
-    0 0 30px #d9b66520;
-}
-.overview-medalist--3 .overview-medal {
-  border-color: #b87850;
-  background: radial-gradient(circle at 30% 20%, #955f3e, #281a13);
-}
-.overview-medal img {
-  width: 100%;
-  height: 100%;
-  border-radius: 50%;
-  object-fit: cover;
-}
-.overview-initial {
-  font-family: 'Playfair Display', Georgia, serif;
-  font-size: 32px;
-  color: #efeadc;
-}
-.overview-rank {
-  position: absolute;
-  bottom: -12px;
-  left: calc(50% - 14px);
-  width: 28px;
-  height: 28px;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  color: #16120a;
-  background: #babdc1;
-  font-weight: 700;
-}
-.overview-medalist--1 .overview-rank {
-  background: #efc55e;
-}
-.overview-medalist--3 .overview-rank {
-  background: #be8057;
-}
-.overview-medalist h3 {
-  font-size: 13px;
-  margin: 0 0 5px;
-  overflow-wrap: anywhere;
-}
-.overview-medalist p {
-  font-size: 12px;
-  color: var(--muted);
-  margin: 0;
-}
-.overview-medalist--1 h3,
-.overview-medalist--1 p {
-  color: #f3d68d;
 }
 .overview-ranking,
 .overview-event-list {
@@ -301,17 +297,6 @@
 @media (max-width: 370px) {
   .overview-panel h2 {
     font-size: 16px;
-  }
-  .overview-medal {
-    width: 60px;
-    height: 60px;
-  }
-  .overview-medalist--1 .overview-medal {
-    width: 76px;
-    height: 76px;
-  }
-  .overview-podium {
-    gap: 8px;
   }
 }
 

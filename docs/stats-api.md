@@ -1,5 +1,17 @@
 # Estadísticas
 
+## Fichas individuales
+
+`GET /stats/users/:id?edition=<id>` requiere JWT. Sin parámetro utiliza la edición actual. El histórico `edition=global` está disponible para todos los usuarios autenticados tanto en fichas como en clasificaciones. La ficha aplica el mismo bloqueo de publicación que las estadísticas generales. Con `locked: true` solo devuelve el ámbito y los datos del selector de ediciones.
+
+La respuesta disponible contiene `player`, `players`, `summary`, `comparisons`, `best`, `worst`, `history` y `comments`. La lista de participantes de `GET /stats` también está en `players`. Los identificadores y nombres sirven para navegar entre fichas.
+
+El historial incluye solo los eventos oficiales cerrados en los que participó la persona, por fecha de inicio, incluso si obtuvo cero puntos. La posición general y el porcentaje de participación tienen en cuenta todos los eventos computables. Las comparativas usan la media de los demás participantes y el máximo observado, salvo la participación, cuya escala va de 0 a 100. A igualdad de puntos, las actuaciones destacadas se deciden por puesto y después por antigüedad.
+
+Cada comentario incluye únicamente `eventId`, `points` y `justification`. La interfaz cruza estos datos con el historial para ordenar los eventos del más reciente al más antiguo.
+
+## Estadísticas generales
+
 `GET /stats` requiere JWT y utiliza exclusivamente el último snapshot, para la edición seleccionada o para todas las ediciones. No consulta usuarios ni votos actuales y no incorpora eventos abiertos. Los nombres y fotos se conservan aunque se elimine la cuenta original. Por defecto muestra la misma edición que la página principal.
 
 Respuesta: `{ scope, editionId, editionName, editions, calculatedAt, awards }`. Cada título contiene `{ id, title, description, votes, people }`; cada persona incluye `{ id, name, avatar }`. Sin un snapshot con participantes se devuelve `awards: []`; la interfaz muestra «Aun no hay estadísticas para mostrar».

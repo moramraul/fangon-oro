@@ -77,7 +77,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       ])
       .exec();
     if (completed.length) {
-      // Participants cannot change after the event starts, and votes are immutable.
+      // Participants cannot change after the first vote, and votes are immutable.
       await this.eventModel
         .updateMany(
           {
@@ -130,7 +130,23 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
   async listAll() {
     await this.closeExpired();
     const events = await this.eventModel.find().sort({ startDate: -1 }).exec();
-    return events.map((event) => this.summary(event));
+    const voted = await this.eventsWithVotes(
+      events.filter((e) => e.status === EventStatus.OPEN),
+    );
+    return events.map((event) => ({
+      ...this.summary(event),
+      canEdit:
+        event.status === EventStatus.OPEN &&
+        !voted.has(event._id.toHexString()),
+    }));
+  }
+
+  private async eventsWithVotes(events: EventDocument[]) {
+    if (!events.length) return new Set<string>();
+    const ids = await this.voteModel
+      .distinct('eventId', { eventId: { $in: events.map((e) => e._id) } })
+      .exec();
+    return new Set(ids.map((id: Types.ObjectId) => id.toHexString()));
   }
 
   async listClosed() {
@@ -167,7 +183,14 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     ) {
       throw new NotFoundException('Event not found');
     }
-    return this.detail(event);
+    const detail = await this.detail(event);
+    if (user.role !== 'ADMIN') return detail;
+    return {
+      ...detail,
+      canEdit:
+        event.status === EventStatus.OPEN &&
+        !(await this.eventsWithVotes([event])).size,
+    };
   }
 
   async create(dto: CreateEventDto, user: UserDocument) {
@@ -198,7 +221,15 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
 
   async update(id: string, dto: UpdateEventDto) {
     const current = await this.findEvent(id);
+    if (
+      current.status !== EventStatus.OPEN ||
+      (await this.eventsWithVotes([current])).size
+    )
+      throw new ConflictException(
+        'Only open events without votes can be edited',
+      );
     const changes: {
+      participants?: Types.ObjectId[];
       name?: string;
       image?: string;
       startDate?: Date;
@@ -208,26 +239,17 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     } = {};
     if (dto.image !== undefined) changes.image = dto.image;
     if (dto.name !== undefined) changes.name = dto.name;
-    if (dto.startDate !== undefined) {
-      if (
-        current.startDate <= new Date() &&
-        new Date(dto.startDate).getTime() !== current.startDate.getTime()
-      )
-        throw new ConflictException(
-          'startDate cannot change after voting starts',
-        );
+    if (dto.participantIds !== undefined)
+      changes.participants = await this.validateParticipants(
+        dto.participantIds,
+      );
+    if (dto.startDate !== undefined)
       changes.startDate = new Date(dto.startDate);
-    }
     if (dto.endDate !== undefined) changes.endDate = new Date(dto.endDate);
     this.validateDates(
       changes.startDate ?? current.startDate,
       changes.endDate ?? current.endDate,
     );
-    if (
-      dto.status === EventStatus.OPEN &&
-      current.status === EventStatus.CLOSED
-    )
-      throw new ConflictException('Closed events cannot be reopened');
     if (dto.status !== undefined) changes.status = dto.status;
     if ((changes.endDate ?? current.endDate) <= new Date())
       changes.status = EventStatus.CLOSED;
@@ -238,7 +260,10 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       .findOneAndUpdate(
         {
           _id: id,
-          status: current.status,
+          status: EventStatus.OPEN,
+          // Voting increments this field in the same transaction as the ballot.
+          $or: [{ votingRevision: 0 }, { votingRevision: { $exists: false } }],
+          participants: current.participants,
           startDate: current.startDate,
           endDate: current.endDate,
         },
@@ -249,34 +274,17 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     if (!event) throw new ConflictException('Event changed; retry the update');
     if (event.status === EventStatus.CLOSED && !event.isTest)
       await this.snapshots.capture(id);
+    if (changes.participants && !event.isTest) {
+      const added = changes.participants.filter(
+        (id) => !current.participants.some((existing) => existing.equals(id)),
+      );
+      await this.notificationsService.eventIncluded(event, added);
+    }
     return this.detail(event);
   }
 
   async setParticipants(id: string, participantIds: string[]) {
-    const current = await this.findEvent(id);
-    const participants = await this.validateParticipants(participantIds);
-    const event = await this.eventModel
-      .findOneAndUpdate(
-        {
-          _id: id,
-          status: EventStatus.OPEN,
-          startDate: { $gt: new Date() },
-          participants: current.participants,
-        },
-        { $set: { participants } },
-        { new: true, runValidators: true },
-      )
-      .exec();
-    if (!event)
-      throw new ConflictException(
-        'Participants can only change before voting starts; if the event changed, retry',
-      );
-    const added = participants.filter(
-      (id) => !current.participants.some((existing) => existing.equals(id)),
-    );
-    if (!event.isTest)
-      await this.notificationsService.eventIncluded(event, added);
-    return this.detail(event);
+    return this.update(id, { participantIds });
   }
 
   async setStatus(id: string, status: EventStatus) {

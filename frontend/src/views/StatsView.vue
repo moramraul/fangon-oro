@@ -4,8 +4,40 @@ import { ApiError, request, type EditionSummary } from '../api'
 import { useAuthStore } from '../stores/auth'
 import '../styles/overview.css'
 import '../styles/stats.css'
+import PlayerView from './PlayerView.vue'
+
+const hash = ref(location.hash)
+const isPlayers = computed(() => !hash.value.startsWith('#/stats/rankings'))
+const requestedEdition = () => new URLSearchParams(location.hash.split('?')[1]).get('edition')
+const explicitPlayer = computed(() => hash.value.match(/users\/([a-f\d]{24})/i)?.[1])
+// The stats API returns players in general ranking order.
+const playerId = computed(() => explicitPlayer.value ?? data.value?.players[0]?.id)
+function syncProfile() {
+  hash.value = location.hash
+  window.scrollTo(0, 0)
+  const edition = requestedEdition()
+  if (!data.value || edition !== selected.value || error.value) void load(edition)
+}
+function link(path: string, edition = selected.value) {
+  return '#/stats' + path + (edition ? '?edition=' + edition : '')
+}
+function profile(id: string) {
+  return link('/users/' + id)
+}
+function selectEdition(edition: string) {
+  const path = !isPlayers.value
+    ? '/rankings'
+    : explicitPlayer.value
+      ? '/users/' + explicitPlayer.value
+      : ''
+  location.hash = link(path, edition)
+}
+function selectPlayer(event: Event) {
+  location.hash = profile((event.target as HTMLSelectElement).value)
+}
 
 interface Stats {
+  players: { id: string; name: string }[]
   scope: 'edition' | 'global'
   editions: EditionSummary[]
   editionId: string | null
@@ -83,18 +115,14 @@ const dateFormat = new Intl.DateTimeFormat('es-ES', {
   timeZone: 'Europe/Madrid',
 })
 onMounted(() => {
-  void load()
+  window.addEventListener('hashchange', syncProfile)
+  void load(requestedEdition())
   refreshTimer = setInterval(() => {
-    if (
-      data.value?.locked &&
-      !loading.value &&
-      !document.hidden &&
-      (selected.value !== 'global' || auth.user?.role === 'ADMIN')
-    )
-      void load()
+    if (data.value?.locked && !loading.value && !document.hidden) void load()
   }, 15000)
 })
 onUnmounted(() => {
+  window.removeEventListener('hashchange', syncProfile)
   clearInterval(refreshTimer)
   requestId++
 })
@@ -106,32 +134,53 @@ onUnmounted(() => {
     <header class="stats-heading">
       <span class="overview-edition">FANGÓN DE ORO</span>
       <h1 id="stats-title">STATS</h1>
-      <p v-if="selected === 'global'">Todas las ediciones en números.</p>
-      <p v-else>La edición {{ selectedEdition?.number ?? 'actual' }} en números.</p>
     </header>
-    <nav class="stats-navigation" aria-label="Elegir estadísticas">
-      <button
-        v-for="edition in availableEditions"
-        :key="edition.id"
-        class="overview-button"
-        :class="{ 'overview-button--gold': selected === edition.id }"
-        :aria-pressed="selected === edition.id"
-        type="button"
-        @click="load(edition.id)"
+    <div class="stats-menu">
+      <nav class="stats-switch" aria-label="Tipo de estadísticas">
+        <a :href="isPlayers ? hash : link('')" :aria-current="isPlayers ? 'page' : undefined"
+          >Players</a
+        >
+        <a :href="link('/rankings')" :aria-current="!isPlayers ? 'page' : undefined"
+          >Clasificaciones</a
+        >
+      </nav>
+      <div v-if="data" class="stats-switch" role="group" aria-label="Periodo">
+        <select
+          :aria-label="isPlayers ? 'Ediciones e histórico' : 'Edición'"
+          :class="{ active: isPlayers || selected !== 'global' }"
+          :value="!isPlayers && selected === 'global' ? '' : selected"
+          @change="selectEdition(($event.target as HTMLSelectElement).value)"
+        >
+          <option v-if="!isPlayers && selected === 'global'" value="" disabled>Edición</option>
+          <option v-for="edition in availableEditions" :key="edition.id" :value="edition.id">
+            Edición {{ edition.number }}
+          </option>
+          <option v-if="isPlayers" value="global">Histórico</option>
+        </select>
+        <button
+          v-if="!isPlayers"
+          :aria-pressed="selected === 'global'"
+          @click="selectEdition('global')"
+        >
+          Histórico
+        </button>
+      </div>
+      <select
+        v-if="isPlayers && !loading && data && !data.locked && playerId"
+        class="stats-person"
+        aria-label="Jugador"
+        :value="playerId"
+        @change="selectPlayer"
       >
-        {{ edition.name }}
-      </button>
-      <button
-        class="overview-button"
-        v-if="auth.user?.role === 'ADMIN'"
-        :class="{ 'overview-button--gold': selected === 'global' }"
-        :aria-pressed="selected === 'global'"
-        type="button"
-        @click="load('global')"
-      >
-        Globales
-      </button>
-    </nav>
+        <option
+          v-if="explicitPlayer && !data.players.some((p) => p.id === explicitPlayer)"
+          :value="explicitPlayer"
+        >
+          Sin clasificación
+        </option>
+        <option v-for="p in data.players" :key="p.id" :value="p.id">{{ p.name }}</option>
+      </select>
+    </div>
     <p v-if="loading" class="overview-message" role="status">Cargando estadísticas…</p>
     <div v-else-if="error" class="overview-error" role="alert">
       <p>{{ error }}</p>
@@ -143,6 +192,7 @@ onUnmounted(() => {
         Seguir la revelación
       </a>
     </p>
+    <PlayerView v-else-if="isPlayers && playerId" :hash="profile(playerId)" />
     <p v-else-if="!data?.awards.length" class="overview-message" role="status">
       Aún no hay estadísticas para mostrar
     </p>
@@ -168,12 +218,19 @@ onUnmounted(() => {
               :class="{ 'stats-leader': index === 0 }"
             >
               <span class="stats-position">{{ person.position }}.º</span>
-              <strong class="stats-name">{{ person.name }}</strong>
+              <a class="stats-name" :href="profile(person.id)"
+                ><strong>{{ person.name }}</strong></a
+              >
               <span class="stats-value">{{ formatValue(person.value, award.unit) }}</span>
-              <div v-if="index === 0" class="stats-avatar">
+              <a
+                v-if="index === 0"
+                class="stats-avatar"
+                :href="profile(person.id)"
+                :aria-label="person.name"
+              >
                 <img v-if="person.avatar" :src="person.avatar" alt="" />
                 <span v-else aria-hidden="true">{{ initials(person.name) }}</span>
-              </div>
+              </a>
             </li>
           </ol>
           <p v-else class="stats-description stats-empty">Aún no hay clasificados.</p>

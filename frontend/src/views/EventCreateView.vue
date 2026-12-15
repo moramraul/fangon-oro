@@ -10,6 +10,7 @@ interface Participant {
   name: string
 }
 interface AdminEvent {
+  canEdit: boolean
   isTest: boolean
   id: string
   name: string
@@ -21,11 +22,6 @@ interface AdminEvent {
 }
 const editing = ref<AdminEvent | null>(null)
 const editRequested = ref(false)
-const canChangeParticipants = computed(
-  () =>
-    !editing.value ||
-    (editing.value.status === 'open' && Date.parse(editing.value.startDate) > Date.now()),
-)
 const eventLoading = ref(false)
 const auth = useAuthStore()
 const users = ref<Participant[]>([])
@@ -58,7 +54,7 @@ function message(cause: unknown) {
     if (cause.status === 403) return 'Solo los administradores pueden gestionar eventos.'
     if (cause.status === 409)
       return editing.value
-        ? 'El evento ha cambiado o la votación ya ha comenzado. Vuelve a cargar el evento.'
+        ? 'No se guardaron los cambios. El evento ha cambiado, se ha cerrado o ya ha recibido un voto. Vuelve a cargarlo.'
         : 'La nueva edición todavía no admite eventos. Espera un minuto desde el cierre de la anterior y vuelve a intentarlo.'
     if (cause.status === 404) return 'El evento ya no está disponible.'
     if (cause.status === 400)
@@ -72,6 +68,13 @@ async function editEvent(id: string) {
   error.value = ''
   try {
     const event = await request<AdminEvent>(`/events/${id}`, {}, auth.token ?? undefined)
+    if (!event.canEdit) {
+      error.value =
+        event.status === 'closed'
+          ? 'El evento está cerrado.'
+          : 'El evento ya ha recibido votos y no se puede editar.'
+      return
+    }
     editing.value = event
     name.value = event.name
     isTest.value = event.isTest
@@ -195,6 +198,10 @@ async function submit() {
   busy.value = true
   try {
     const original = editing.value
+    const participantsChanged =
+      !original ||
+      participantIds.value.length !== original.participants.length ||
+      participantIds.value.some((id) => !original.participants.some((user) => user.id === id))
     const result = await request<AdminEvent>(
       editing.value ? `/events/${editing.value.id}` : '/events',
       {
@@ -209,32 +216,11 @@ async function submit() {
           ...(!editing.value || endDate.value !== editing.value.endDate
             ? { endDate: endDate.value }
             : {}),
-          ...(!editing.value ? { participantIds: participantIds.value } : {}),
+          ...(participantsChanged ? { participantIds: participantIds.value } : {}),
         }),
       },
       auth.token ?? undefined,
     )
-    if (original) {
-      editing.value = { ...result, participants: original.participants }
-      const participantsChanged =
-        participantIds.value.length !== original.participants.length ||
-        participantIds.value.some((id) => !original.participants.some((user) => user.id === id))
-      if (participantsChanged) {
-        try {
-          editing.value = await request<AdminEvent>(
-            `/events/${original.id}/participants`,
-            {
-              method: 'PUT',
-              body: JSON.stringify({ participantIds: participantIds.value }),
-            },
-            auth.token ?? undefined,
-          )
-        } catch (cause) {
-          error.value = `Los datos del evento se han guardado, pero no los participantes. ${message(cause)}`
-          return
-        }
-      }
-    }
     createdName.value = result.name
   } catch (cause) {
     error.value = message(cause)
@@ -354,7 +340,7 @@ onUnmounted(() => window.removeEventListener('hashchange', loadFromRoute))
             <select
               id="event-participants"
               v-model="selectedUser"
-              :disabled="!availableUsers.length || !canChangeParticipants"
+              :disabled="!availableUsers.length"
               @change="addParticipant"
             >
               <option value="" disabled>
@@ -376,7 +362,6 @@ onUnmounted(() => window.removeEventListener('hashchange', loadFromRoute))
                 <span>{{ participant.name }}</span
                 ><button
                   type="button"
-                  :disabled="!canChangeParticipants"
                   :aria-label="`Quitar a ${participant.name}`"
                   @click="participantIds = participantIds.filter((id) => id !== participant.id)"
                 >
@@ -389,15 +374,10 @@ onUnmounted(() => window.removeEventListener('hashchange', loadFromRoute))
             </p>
           </template>
         </div>
-        <p v-if="editing && !canChangeParticipants" class="hint">
-          Los participantes solo se pueden modificar antes de que comience la votación de un evento
-          abierto.
+        <p v-if="editing" class="hint">
+          Puedes modificar el evento hasta que se registre el primer voto.
         </p>
-        <EventDateSelect
-          v-model="startDate"
-          label="Fecha de inicio"
-          :disabled="Boolean(editing && Date.parse(editing.startDate) <= Date.now())"
-        />
+        <EventDateSelect v-model="startDate" label="Fecha de inicio" />
         <EventDateSelect v-model="endDate" label="Fecha de fin" />
         <p class="hint">Zona horaria: {{ timezone }}.</p>
       </fieldset>

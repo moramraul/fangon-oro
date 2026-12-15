@@ -29,6 +29,43 @@ export class OverviewService {
     private readonly editions: EditionsService,
   ) {}
 
+  async quotes(): Promise<string[]> {
+    const editions = await this.editions.list();
+    const published = editions
+      .filter((e) => e.resultsPublished)
+      .map((e) => new Types.ObjectId(e.id));
+    if (!published.length) return [];
+    const eventIds = await this.events
+      .distinct('_id', {
+        editionId: { $in: published },
+        status: EventStatus.CLOSED,
+        isTest: { $ne: true },
+      })
+      .exec();
+    if (!eventIds.length) return [];
+    const quotes = await this.votes
+      .aggregate<{ _id: string }>([
+        { $match: { eventId: { $in: eventIds } } },
+        { $unwind: '$allocations' },
+        {
+          $match: {
+            'allocations.justification': { $type: 'string', $regex: /\S/ },
+          },
+        },
+        {
+          $project: {
+            _id: 0,
+            text: { $trim: { input: '$allocations.justification' } },
+          },
+        },
+        { $match: { $expr: { $lte: [{ $strLenCP: '$text' }, 90] } } },
+        { $group: { _id: '$text' } },
+        { $sample: { size: 5 } },
+      ])
+      .exec();
+    return [...new Set(quotes.map((q) => q._id.replace(/\s+/gu, ' ').trim()))];
+  }
+
   private start(event: EventDocument) {
     return event.startDate ?? event.date;
   }

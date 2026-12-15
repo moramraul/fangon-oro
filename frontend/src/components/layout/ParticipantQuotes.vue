@@ -1,15 +1,19 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
+import { request } from '../../api'
+import { useAuthStore } from '../../stores/auth'
 
-const quotes = [
-  'Aquí ahora mismo se lleva cero unidades de respetar a tu esposa',
-  'La de la espalda descubierta me la ha puesto como una morcilla muy grande. La líbido y la lábada.',
-  'Le he dicho a una tía que somos restos de una civilización superior y que lo mejor que puede hacer es suicidarse',
-  'Yo soy como un perro de la policía, solo para prostitutas y vicios... Huele a condón abierto.',
-  'No puedes comparar un olor a cistitis con un olor a zapato de árabe.',
-  'Tú no eres legal, tú tienes pinta de ser barely.',
-  'Estoy llenando mi disco duro ocular de vaginas en el quirófano, que casualmente me ha tocado hoy en la zona ginecológica',
-]
+const auth = useAuthStore()
+const quotes = ref<string[]>([])
+onMounted(async () => {
+  if (!auth.token) return
+  try {
+    quotes.value = await request<string[]>('/overview/quotes', {}, auth.token)
+  } catch {
+    // The footer still shows the motto if quotes are unavailable.
+    quotes.value = []
+  }
+})
 const current = ref(0)
 const direction = ref('next')
 const dragX = ref(0)
@@ -17,12 +21,12 @@ let touchStart: { x: number; y: number } | null = null
 
 function showQuote(index: number, movement = index > current.value ? 'next' : 'previous') {
   direction.value = movement
-  current.value = (index + quotes.length) % quotes.length
+  current.value = (index + quotes.value.length) % quotes.value.length
 }
 
 function startSwipe(event: TouchEvent) {
   const touch = event.touches[0]
-  if (!touch || event.touches.length !== 1) return
+  if (quotes.value.length < 2 || !touch || event.touches.length !== 1) return
   touchStart = { x: touch.clientX, y: touch.clientY }
   dragX.value = 0
 }
@@ -59,11 +63,12 @@ function cancelSwipe() {
 
 <template>
   <section
+    v-if="quotes.length"
     class="participant-quotes"
-    aria-label="Frases míticas de los participantes"
+    aria-label="Respuestas anónimas"
     aria-roledescription="carrusel"
   >
-    <h2 class="quote-heading">Los participantes han dicho…</h2>
+    <h2 class="quote-heading">Sobre los participantes se ha dicho</h2>
     <figure
       @touchstart.passive="startSwipe"
       @touchmove.passive="moveSwipe"
@@ -76,7 +81,7 @@ function cancelSwipe() {
         </Transition>
       </div>
     </figure>
-    <div class="quote-controls">
+    <div v-if="quotes.length > 1" class="quote-controls">
       <button
         v-for="(quote, index) in quotes"
         :key="quote"
@@ -94,7 +99,8 @@ function cancelSwipe() {
 
 <style scoped>
 .participant-quotes {
-  margin: 32px 0 8px;
+  margin: 0 0 12px;
+  letter-spacing: normal;
   padding: 20px 12px 8px;
   text-align: center;
   border-top: 1px solid #d9b66525;
@@ -116,7 +122,9 @@ figure {
 .quote-next-leave-active,
 .quote-previous-enter-active,
 .quote-previous-leave-active {
-  transition: transform 180ms ease, opacity 180ms ease;
+  transition:
+    transform 180ms ease,
+    opacity 180ms ease;
 }
 .quote-next-enter-from,
 .quote-previous-leave-to {

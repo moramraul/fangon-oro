@@ -17,7 +17,17 @@ import { EventStatus } from '../schemas/event.schema';
 const trimString = ({ value }: { value: unknown }): unknown =>
   typeof value === 'string' ? value.trim() : value;
 
-export class UpdateEventDto {
+class OptionalParticipants {
+  @ValidateIf((_object: unknown, value: unknown) => value !== undefined)
+  @IsArray()
+  @ArrayUnique((value: unknown) =>
+    typeof value === 'string' ? value.toLowerCase() : value,
+  )
+  @IsMongoId({ each: true })
+  participantIds?: string[];
+}
+
+export class UpdateEventDto extends OptionalParticipants {
   @ValidateIf((_object: unknown, value: unknown) => value !== undefined)
   @Transform(trimString)
   @IsString()
@@ -52,7 +62,7 @@ export class UpdateEventDto {
   description?: string;
 }
 
-export class CreateEventDto {
+export class CreateEventDto extends OptionalParticipants {
   @ValidateIf((_object: unknown, value: unknown) => value !== undefined)
   @IsBoolean()
   isTest?: boolean;
@@ -85,14 +95,6 @@ export class CreateEventDto {
   @IsString()
   @MaxLength(2000)
   description?: string;
-
-  @ValidateIf((_object: unknown, value: unknown) => value !== undefined)
-  @IsArray()
-  @ArrayUnique((value: unknown) =>
-    typeof value === 'string' ? value.toLowerCase() : value,
-  )
-  @IsMongoId({ each: true })
-  participantIds?: string[];
 }
 
 export class SetParticipantsDto {

@@ -2,7 +2,12 @@ import { receivedVotes } from '../votes/score';
 import { publication } from './publication';
 import { EditionsService } from '../editions/editions.service';
 import { Types } from 'mongoose';
-import { BadRequestException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { playerStats } from './player-stats';
 import { SnapshotEntry } from './snapshots/ranking-snapshot.schema';
 import { RankingSnapshotsService } from './snapshots/ranking-snapshots.service';
 
@@ -13,7 +18,7 @@ export class StatsService {
     private readonly editions: EditionsService,
   ) {}
 
-  async get(selection?: string, role = 'USER') {
+  private async context(selection?: string, role = 'USER') {
     if (
       selection !== undefined &&
       (typeof selection !== 'string' ||
@@ -40,12 +45,48 @@ export class StatsService {
     const editions = await this.editions.list();
     const visible = edition
       ? publication(edition).state === 'published'
-      : role === 'ADMIN' &&
+      : (role === 'USER' || role === 'ADMIN') &&
         editions.every(
           (item) =>
             item.resultsPublished !== false ||
             !snapshot?.editions?.[item.id]?.length,
         );
+    return { snapshot, scope, edition, editionId, entries, editions, visible };
+  }
+
+  async player(id: string, selection?: string, role = 'USER') {
+    if (!Types.ObjectId.isValid(id))
+      throw new BadRequestException('Invalid user ID');
+    const { editionId, editions, visible, entries, scope } = await this.context(
+      selection,
+      role,
+    );
+    const base = { editionId, editions, scope, locked: !visible };
+    if (!visible) return base;
+    const editionIds = editions
+      .filter(
+        (e) => e.resultsPublished && (scope === 'global' || e.id === editionId),
+      )
+      .map((e) => e.id);
+    const [players, events] = await Promise.all([
+      this.snapshots.playerNames([
+        ...new Set([...entries.map((e) => e.id), id]),
+      ]),
+      this.snapshots.playerEvents(editionIds),
+    ]);
+    const player = players.find((p) => p.id === id);
+    if (!player) throw new NotFoundException('Player not found');
+    const stats = playerStats(id, events);
+    const comments = await this.snapshots.playerComments(
+      id,
+      stats.history.map((e) => e.id),
+    );
+    return { ...base, player, players, ...stats, comments };
+  }
+
+  async get(selection?: string, role = 'USER') {
+    const { snapshot, scope, edition, editionId, entries, editions, visible } =
+      await this.context(selection, role);
     const people =
       visible && entries.length
         ? await this.people(entries, editionId ?? undefined)
@@ -156,6 +197,7 @@ export class StatsService {
       editionName: edition?.name ?? null,
       editions,
       locked: !visible,
+      players: people.map(({ id, name }) => ({ id, name })),
       calculatedAt:
         edition?.status === 'closed'
           ? (edition.closedAt?.toISOString() ?? null)

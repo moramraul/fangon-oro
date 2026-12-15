@@ -40,8 +40,8 @@ describe('OverviewService with explicit editions', () => {
     percentage: 100,
     position: 1,
   };
-  const events = { find: jest.fn(), findById: jest.fn() };
-  const votes = { distinct: jest.fn() };
+  const events = { find: jest.fn(), findById: jest.fn(), distinct: jest.fn() };
+  const votes = { distinct: jest.fn(), aggregate: jest.fn() };
   const lifecycle = { closeExpired: jest.fn() };
   const snapshots = {
     withParticipation: jest.fn(),
@@ -90,6 +90,45 @@ describe('OverviewService with explicit editions', () => {
       lifecycle as unknown as EventsService,
       snapshots as unknown as RankingSnapshotsService,
       editions as unknown as EditionsService,
+    );
+  });
+
+  it('does not query ballots for unpublished editions', async () => {
+    editions.list.mockResolvedValue([
+      { id: editionId.toHexString(), resultsPublished: false },
+    ]);
+    expect(await service.quotes()).toEqual([]);
+    expect(votes.aggregate).not.toHaveBeenCalled();
+  });
+
+  it('samples short anonymous quotes from published closed official events', async () => {
+    editions.list.mockResolvedValue([
+      { id: editionId.toHexString(), resultsPublished: false },
+      { id: oldId.toHexString(), resultsPublished: true },
+    ]);
+    events.distinct.mockReturnValue({
+      exec: jest.fn().mockResolvedValue([eventId]),
+    });
+    votes.aggregate.mockReturnValue({
+      exec: jest
+        .fn()
+        .mockResolvedValue([
+          { _id: 'Una\n frase', voterId: userId },
+          { _id: 'Una frase' },
+        ]),
+    });
+    expect(await service.quotes()).toEqual(['Una frase']);
+    expect(events.distinct).toHaveBeenCalledWith('_id', {
+      editionId: { $in: [oldId] },
+      status: 'closed',
+      isTest: { $ne: true },
+    });
+    expect(votes.aggregate).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        { $match: { eventId: { $in: [eventId] } } },
+        { $match: { $expr: { $lte: [{ $strLenCP: '$text' }, 90] } } },
+        { $sample: { size: 5 } },
+      ]),
     );
   });
 

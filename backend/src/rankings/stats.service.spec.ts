@@ -22,6 +22,9 @@ describe('StatsService with explicit editions', () => {
     position: 1,
   });
   const snapshots = {
+    playerEvents: jest.fn(),
+    playerNames: jest.fn(),
+    playerComments: jest.fn(),
     withParticipation: jest.fn(),
     eventAwardCounts: jest.fn(),
     latest: jest.fn(),
@@ -37,7 +40,7 @@ describe('StatsService with explicit editions', () => {
       distinctVoters: new Map(),
     });
     snapshots.withParticipation.mockImplementation(
-      async (entries: Ranking['entries']) =>
+      (entries: Ranking['entries']) =>
         Ranking.from(
           entries,
           entries.reduce((sum, entry) => sum + entry.points, 0),
@@ -50,7 +53,11 @@ describe('StatsService with explicit editions', () => {
       closedAt: new Date('2026-01-01T00:00:00Z'),
       finalRanking: {
         entries:
-          (await snapshots.latest())?.editions?.[currentId.toHexString()] ?? [],
+          (
+            (await snapshots.latest()) as {
+              editions?: Record<string, Ranking['entries']>;
+            } | null
+          )?.editions?.[currentId.toHexString()] ?? [],
       },
     }));
     editions.list.mockResolvedValue([
@@ -61,6 +68,22 @@ describe('StatsService with explicit editions', () => {
       snapshots as unknown as RankingSnapshotsService,
       editions as unknown as EditionsService,
     );
+  });
+  it('shares published individual history with users and admins', async () => {
+    const id = currentId.toHexString();
+    const other = previousId.toHexString();
+    editions.list.mockResolvedValue([
+      { id, resultsPublished: true },
+      { id: other, resultsPublished: true },
+    ]);
+    snapshots.playerNames.mockResolvedValue([{ id, name: 'A' }]);
+    snapshots.playerEvents.mockResolvedValue([]);
+    expect(await service.player(id, 'global')).toMatchObject({ locked: false });
+    expect(snapshots.playerEvents).toHaveBeenLastCalledWith([id, other]);
+    await service.player(id);
+    expect(snapshots.playerEvents).toHaveBeenLastCalledWith([id]);
+    await service.player(id, 'global', 'ADMIN');
+    expect(snapshots.playerEvents).toHaveBeenLastCalledWith([id, other]);
   });
   it('shows cumulative statistics to participants during the season', async () => {
     editions.current.mockResolvedValue({
@@ -73,6 +96,22 @@ describe('StatsService with explicit editions', () => {
     });
     expect((await service.get()).awards).toHaveLength(10);
     expect(snapshots.eventAwardCounts).toHaveBeenCalled();
+  });
+  it('lists the overall leader first for the default player profile', async () => {
+    snapshots.latest.mockResolvedValue({
+      editions: {
+        [currentId.toHexString()]: [
+          person('a', 5),
+          { ...person('b', 10), eventsParticipated: 1 },
+          { ...person('c', 10), eventsParticipated: 2 },
+        ],
+      },
+    });
+    expect((await service.get()).players.map((p) => p.id)).toEqual([
+      'c',
+      'b',
+      'a',
+    ]);
   });
   it('requires three events for averages and includes zero scores', async () => {
     snapshots.latest.mockResolvedValue({
@@ -239,6 +278,18 @@ describe('StatsService with explicit editions', () => {
     const now = jest.spyOn(Date, 'now').mockReturnValue(start + 264999);
     try {
       for (const role of ['USER', 'ADMIN']) {
+        expect(
+          await service.player(
+            currentId.toHexString(),
+            previousId.toHexString(),
+            role,
+          ),
+        ).toMatchObject({ locked: true });
+        expect(
+          await service.player(currentId.toHexString(), 'global', role),
+        ).toMatchObject({ locked: true });
+        expect(snapshots.playerEvents).not.toHaveBeenCalled();
+        expect(snapshots.playerComments).not.toHaveBeenCalled();
         expect(await service.get(previousId.toHexString(), role)).toMatchObject(
           {
             locked: true,
@@ -246,6 +297,10 @@ describe('StatsService with explicit editions', () => {
           },
         );
       }
+      expect(await service.get('global', 'USER')).toMatchObject({
+        locked: true,
+        awards: [],
+      });
       expect(await service.get('global', 'ADMIN')).toMatchObject({
         locked: true,
         awards: [],
@@ -260,6 +315,7 @@ describe('StatsService with explicit editions', () => {
       expect(published.locked).toBe(false);
       expect(published.awards).toHaveLength(10);
       expect((await service.get('global', 'ADMIN')).awards).toHaveLength(10);
+      expect((await service.get('global', 'USER')).awards).toHaveLength(10);
     } finally {
       now.mockRestore();
     }

@@ -9,6 +9,11 @@ import { OverviewService } from './overview.service';
 export class OverviewController {
   constructor(private readonly service: OverviewService) {}
 
+  @Get('quotes')
+  quotes() {
+    return this.service.quotes();
+  }
+
   @Get()
   overview(
     @CurrentUser() user: UserDocument,
